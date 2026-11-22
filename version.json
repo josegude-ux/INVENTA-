@@ -1,9 +1,9 @@
 {
   "app": "VISURA INVENTA",
-  "version": "0.32.3",
-  "estado": "PROBADO LAB",
-  "rama": "lab/100-recuperar-contrasena-20261119",
-  "fecha": "2026-11-21",
+  "version": "0.32.2",
+  "estado": "PROGRAMADO",
+  "rama": "lab/100-recuento-ciego-20261121",
+  "fecha": "2026-11-22",
   "supabase": {
     "proyecto": "oevetnszmfxeukcncwji",
     "esquema": "inventa"

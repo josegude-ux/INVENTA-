@@ -358,7 +358,7 @@ function contentFor(tab,d){
    +mgmtField('incDesc','Descripción','Explica el problema')
    +mgmtButton('Guardar incidencia','newIncident()',true))
   +mgmtCard('Incidencias',empty(d.incidents.map(function(x){
-    return '<div class="management-row"><b>'+safe(x.category+' · '+x.status)+'</b>'+small(x.location_code+' · '+x.description+' · '+ftime(x.created_at))
+    return '<div class="management-row"><b>'+safe(x.category+' · '+x.status)+'</b>'+small(x.location_code+' · '+(x.product_code?x.product_code+' · ':'')+x.description+' · '+ftime(x.created_at))
     +(x.status!=='resolved'?mgmtField('incResolution_'+x.id,'Solución','Motivo de resolución')+mgmtButton('Resolver incidencia','resolveIncident(\''+x.id+'\')',true):'')+'</div>'; })));
  }
  if(tab==='catalog')return catalogContent(d);

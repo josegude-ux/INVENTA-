@@ -6,9 +6,11 @@ function setup(){
  const memory=new Map(),elements=new Map(),queries=[];
  const body={campaign_id:'qa-campaign',location_code:'qa-location',product_code:'qa-product',lot:'',quantity:2,actor_id:uid,entries:[{type:'units',quantity:2}],client_mutation_id:'qa-mutation',previous_id:null,correction_reason:null};
  const mgmt={getUserId:()=>uid,isAuthenticated:()=>active,refreshProfile:async()=>{},profile:{display_name:'QA'},realApi:async(table,params,method,payload)=>{
-  queries.push(table);if(table==='counts'&&method==='POST'){posts++;if(mode==='denied')throw Object.assign(Error('Denied'),{status:403});if(mode==='offline')throw TypeError('Network lost');
-   if(stored)throw Object.assign(Error('Duplicate'),{status:409});
-   stored=JSON.parse(JSON.stringify(payload));if(mode==='lost-response')throw TypeError('Response lost');return [stored];}
+  queries.push(table);if(table==='rpc/submit_count'&&method==='POST'){posts++;if(mode==='denied')throw Object.assign(Error('Denied'),{status:403});if(mode==='offline')throw TypeError('Network lost');
+   // 0.32.2: submit_count es idempotente por p_mutation_id; con otros datos responde «ya se usó con otros datos».
+   if(stored){if(stored.p_mutation_id===payload.p_mutation_id&&stored.p_quantity===payload.p_quantity)return {status:'saved',attempt:1,cycle:1,expected:true};
+    throw Object.assign(Error('El identificador de orden ya se usó con otros datos'),{status:400});}
+   stored=JSON.parse(JSON.stringify(payload));if(mode==='lost-response')throw TypeError('Response lost');return {status:'saved',attempt:1,cycle:1,expected:true};}
   if(table==='counts')return stored?[stored]:[];
   return [];
  }};
@@ -18,7 +20,7 @@ function setup(){
 }
 test('offline retry retains one mutation and confirms it once',async()=>{
  const h=setup();h.seed();h.mode('offline');await assert.rejects(h.api.flush());assert.equal(h.queue().length,1);
- h.mode('ok');await h.api.flush();assert.equal(h.queue().length,0);assert.equal(h.stored().client_mutation_id,h.body.client_mutation_id);
+ h.mode('ok');await h.api.flush();assert.equal(h.queue().length,0);assert.equal(h.stored().p_mutation_id,h.body.client_mutation_id);
 });
 test('lost server response is reconciled without duplicate count',async()=>{
  const h=setup();h.seed();h.mode('lost-response');await assert.rejects(h.api.flush());assert.equal(h.queue().length,1);
@@ -26,7 +28,7 @@ test('lost server response is reconciled without duplicate count',async()=>{
 });
 test('conflicting payload remains pending for review',async()=>{
  const h=setup();h.seed();h.mode('lost-response');await assert.rejects(h.api.flush());
- h.stored().quantity=99;h.mode('ok');await assert.rejects(h.api.flush(),/Conflicto/);assert.equal(h.queue().length,1);
+ h.stored().p_quantity=99;h.mode('ok');await assert.rejects(h.api.flush(),/Conflicto/);assert.equal(h.queue().length,1);
 });
 test('user switch does not submit another user queue',async()=>{
  const h=setup();h.seed();h.user('qa-user-b');await h.api.flush();assert.equal(h.posts(),0);assert.equal(h.queue().length,1);

@@ -14,7 +14,7 @@ function fixture(opts={}){
  const management={profile:{display_name:'Operario Uno'},getUserId:()=>'op-1',isAuthenticated:()=>true,refreshProfile:async()=>{},
   logout:async()=>{loggedOut++;},
   realApi:async(table,params,method,body)=>{calls.push({table,params,method});
-   if(method==='POST'){posts.push({table,body});if(failPosts){const e=Error('Sin conexión');e.status=0;throw e;}return [body];}
+   if(method==='POST'){posts.push({table,body});if(failPosts){const e=Error('Sin conexión');e.status=0;throw e;}return table==='rpc/submit_count'?{status:'saved',attempt:1,cycle:1,expected:true}:[body];}
    if(table==='assignments')return ASSIGN;if(table==='rpc/my_segments'){if(opts.noRpc)throw Error('function inventa.my_segments() does not exist');return opts.segments||[PAIR];}return [];}};
  const w={INVENTA_MGMT:management,navigator:{},addEventListener(){}};
  vm.runInNewContext(src,{window:w,document:{getElementById:id=>{if(els.has(id))return els.get(id);if(id in values)return {value:values[id]};return null;}},
@@ -49,11 +49,10 @@ test('las ubicaciones salen en orden de recorrido y se preselecciona la siguient
 test('el apunte no envía pareja: la fija el servidor desde el tramo',async()=>{
  const f=fixture();await f.api.open();
  await f.api.save();
- const p=f.posts.find(x=>x.table==='counts');
- assert.ok(p,'se envía el recuento');
- assert.equal(p.body.actor_id,'op-1');
- assert.equal(p.body.location_code,'K00-P02');
- assert.ok(!('partner_id' in p.body),'el navegador no decide la pareja');
+ const p=f.posts.find(x=>x.table==='rpc/submit_count');
+ assert.ok(p,'se envía el recuento por submit_count (0.32.2)');
+ assert.equal(p.body.p_location,'K00-P02');
+ assert.ok(!('partner_id' in p.body)&&!('p_partner' in p.body)&&!('actor_id' in p.body),'el navegador no decide la pareja ni el autor');
 });
 
 test('relevo: con todo enviado cierra la sesión para que entre la pareja',async()=>{

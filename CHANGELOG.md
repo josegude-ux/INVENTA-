@@ -6,6 +6,13 @@
 - Se añade la comprobación parcial R1–R5, ya hecha (solo lectura, CP100-023). Los pasos H02–H16 no cambian.
 - Se fusiona el main actual en la rama. Nueva prueba `tests/homologacion-guion.test.cjs`. Pruebas: laboratorio de tramos 118 OK + ensayo H02–H16 + reversión 7/7 (PostgreSQL 16 desechable), interfaz 262/262.
 
+## 0.32.2 · 2026-11-22 · PROGRAMADO (rama lab/100-recuento-ciego-20261121, línea 100)
+
+- Recuento ciego (CP000-015): lista de artículos esperados en la ubicación, sin cantidades; comparación en el servidor que responde solo «coincide», «vuelve a contar» o «diferencia confirmada»; máximo 2 comprobaciones; incidencia `difference` para Supervisión.
+- Mis recuentos: tarjeta «Revisar», búsqueda en el catálogo para artículos no esperados y resultado de cada registro. Los envíos pasan por `inventa.submit_count`, que es idempotente.
+- Migración pendiente de 000: `20261121230000_inventa_recuento_ciego.sql`, con su reversión. Debe aplicarse junto con la publicación de la 0.32.2. Ver `docs/RECUENTO_CIEGO.md`.
+- Numeración: la 0.32.2 se publica después de la 0.32.3 (decisión CP000-030).
+
 ## 0.32.3 · 2026-11-21 · PROBADO LAB (rama lab/100-recuperar-contrasena-20261119, línea 100)
 
 - Renumerada desde 0.32.2 por decisión del usuario (CP000-030): la 0.32.2 queda reservada al recuento ciego. Mismo contenido funcional.
