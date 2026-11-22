@@ -1,5 +1,10 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.32.3-LAB · 2026-11-22 · VISTA PREVIA LAB, NO PUBLICAR (rama lab/100-vista-lab-mi-tramo-20261122, línea 100)
+
+- Compilación de la 0.32.3 publicada contra el LAB D3 (wlejxnpphysogrzcxjfh, datos ficticios) para homologar H02–H16 de «Mi tramo» (CP000-039). Sustituye a la 0.32.1-LAB (bc53ce9, nunca subida).
+- Aviso LAB fijo, versión 0.32.3-LAB, sesión propia y sin conexión si se abre en github.io. Nunca fusionar en main.
+
 ## Sin cambio de versión · 2026-11-21 · guion de homologación de «Mi tramo» R2 (rama lab/100-homologacion-mi-tramo-20261118, línea 100)
 
 - El guion apunta a la versión publicada 0.32.3 y a la migración aplicada `supabase/visura-unificado/20261118221403_inventa_tramos.sql`.

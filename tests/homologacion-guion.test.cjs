@@ -7,7 +7,7 @@ const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const doc=fs.readFileSync(path.join(root,'docs/HOMOLOGACION_MI_TRAMO.md'),'utf8');
 const sql=fs.readFileSync(path.join(root,'supabase/homologacion/ficticio_mi_tramo.sql'),'utf8');
-const version=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
+const version=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version.replace(/-LAB$/,'');
 
 test('el guion pide la versión publicada (version.json)',()=>{
  assert.match(doc,new RegExp('Versión a homologar: \\*\\*INVENTA '+version.replace(/\./g,'\\.')+'\\*\\*'));

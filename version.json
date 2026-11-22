@@ -1,11 +1,12 @@
 {
   "app": "VISURA INVENTA",
-  "version": "0.32.3",
-  "estado": "PROBADO LAB",
-  "rama": "lab/100-recuperar-contrasena-20261119",
-  "fecha": "2026-11-21",
+  "version": "0.32.3-LAB",
+  "estado": "VISTA PREVIA LAB · no publicar",
+  "rama": "lab/100-vista-lab-mi-tramo-20261122",
+  "fecha": "2026-11-22",
   "supabase": {
-    "proyecto": "oevetnszmfxeukcncwji",
-    "esquema": "inventa"
+    "proyecto": "wlejxnpphysogrzcxjfh",
+    "esquema": "inventa",
+    "entorno": "LAB D3 · datos ficticios"
   }
 }

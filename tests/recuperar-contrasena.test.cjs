@@ -5,6 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
+const STORE=/var STORE='([^']+)'/.exec(fs.readFileSync(path.join(root,'warehouse-management.js'),'utf8'))[1]; // -lab en la compilación LAB
 const code=fs.readFileSync(path.join(root,'warehouse-management.js'),'utf8');
 
 const APP='https://josegude-ux.github.io/INVENTA-/';
@@ -60,7 +61,7 @@ test('sin correo válido no se llama a Supabase',async()=>{
 
 test('pide el correo a /auth/v1/recover con vuelta a INVENTA y sin sesión previa',async()=>{
  const stored=JSON.stringify({access_token:'viejo',refresh_token:'x',expires_at:FUTURE(),user:{id:'otro'}});
- const h=harness({storage:{'visura-inventa-auth-v2':stored}});
+ const h=harness({storage:{[STORE]:stored}});
  await h.listeners.DOMContentLoaded();await tick();await tick();
  h.calls.length=0;
  await h.obj.forgotPassword();
@@ -151,7 +152,7 @@ test('guarda la contraseña con la sesión de recuperación y entra',async()=>{
  assert.deepEqual(put.body,{password:'nueva-ficticia-1'});
  assert.deepEqual(h.gone,['home']);
  assert.ok(h.obj.isAdmin(),'queda dentro con su perfil');
- const saved=JSON.parse(h.storage.get('visura-inventa-auth-v2'));
+ const saved=JSON.parse(h.storage.get(STORE));
  assert.equal(saved.access_token,'rec-a');
  assert.equal(JSON.stringify(saved).includes('nueva-ficticia-1'),false,'la contraseña nunca se guarda');
 });
@@ -185,13 +186,13 @@ test('correo sin servidor propio (email_address_not_authorized): explica qué fa
 });
 
 test('versión coherente: version.json, APP_VERSION, scripts y caché del service worker',()=>{
- const v=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
+ const v=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version.replace(/-LAB$/,''); // compilación LAB: misma base
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const sw=fs.readFileSync(path.join(root,'service-worker.js'),'utf8');
  assert.equal(v,'0.32.3','«He olvidado mi contraseña» sale como 0.32.3 (0.32.2 reservada al recuento ciego)');
- assert.equal(/APP_VERSION='([^']+)'/.exec(index)[1],v);
+ assert.equal(/APP_VERSION='([^']+)'/.exec(index)[1].replace(/-LAB$/,''),v);
  assert.match(index,/warehouse-management\.js\?v=0\.32\.3"/);
  assert.match(sw,/warehouse-management\.js\?v=0\.32\.3'/);
- assert.match(sw,/const CACHE='inventa-demo-v0323-01'/);
+ assert.match(sw,/const CACHE='inventa-demo-v0323(-LAB)?-01'/);
  assert.match(fs.readFileSync(path.join(root,'CHANGELOG.md'),'utf8'),/^## 0\.32\.3 · /m);
 });

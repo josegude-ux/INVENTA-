@@ -3,10 +3,14 @@
    Nunca usar claves secretas ni service_role en el navegador. */
 (function(){
 'use strict';
-var BASE='https://oevetnszmfxeukcncwji.supabase.co'; // VISURA unificado (control-cargas-movil), esquema inventa
-var KEY='sb_publishable_HH9O16zA-hT7ElScoYOSUQ_u-tcD-ei';
+/* COMPILACIÓN LAB (línea 100 · homologación de «Mi tramo»): apunta al LAB D3, proyecto INVENTA antiguo
+   (wlejxnpphysogrzcxjfh), esquemas inventa/visura, solo datos ficticios. NUNCA fusionar en main. */
+var BASE='https://wlejxnpphysogrzcxjfh.supabase.co'; // LAB D3 · NO es la base publicada
+var KEY='sb_publishable_gPeof-fUW3yITvNXqsjHVw_-PjB1Fyd';
+// Protección: en la dirección publicada esta compilación no se conecta a ningún servidor.
+if(typeof location!=='undefined'&&location&&/(^|\.)github\.io$/.test(location.hostname||'')){BASE='https://compilacion-lab-no-publicable.invalid';KEY='';}
 var DB_SCHEMA='inventa';
-var STORE='visura-inventa-auth-v2';
+var STORE='visura-inventa-auth-v2-lab';
 var session=null,profile=null,section='dashboard',pending=false,notice='';
 var catalogView='aisles',catalogAisle='',catalogLocation='',renderSerial=0,refreshTask=null;
 var permissionVersions={},fixedReportRows=[];
