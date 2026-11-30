@@ -351,13 +351,15 @@ function contentFor(tab,d){
    +body+'</div>'+(records.length>100?'<p class="vis-help">Se muestran las primeras 100 posiciones. Busca un artículo o descarga el informe completo.</p>':'');
  }
  if(tab==='campaigns'){
+  campaignList=d.campaigns||[];
   return mgmtCard('Nueva campaña · Solo Administrador',
    isAdmin()?mgmtField('campName','Nombre','Inventario anual 2026')
    +'<div class="vis-field"><label for="campKind">Tipo</label><select class="vis-control" id="campKind"><option value="micro">Microrecuento</option><option value="annual">Inventario anual</option></select></div>'
    +mgmtButton('Crear campaña en borrador','newCampaign()',true):small('Solo el administrador abre o cierra campañas.'))
    +mgmtCard('Campañas existentes',empty(d.campaigns.map(function(x){return row(x.name,x.kind+' · '+x.status+' · '+ftime(x.created_at))
     +(isAdmin()&&x.status!=='closed'?mgmtButton(x.status==='draft'?'Abrir campaña: '+x.name:'Cerrar campaña: '+x.name,'setCampaign(\''+x.id+'\',\''+(x.status==='draft'?'active':'closed')+'\')'):'')
-    +(x.status!=='draft'?mgmtButton('Descargar informe (CSV · Excel): '+x.name,'exportCampaignReport(\''+x.id+'\')'):'');})));
+    +(x.status!=='draft'?mgmtButton('Descargar informe (CSV · Excel): '+x.name,'exportCampaignReport(\''+x.id+'\')'):'')
+    +(isAdmin()?'<button class="vis-button-secondary management-danger" onclick="INVENTA_MGMT.deleteCampaign(\''+safe(x.id)+'\')">Eliminar campaña: '+safe(x.name)+'</button>':'');})));
  }
  if(tab==='users'){
   return mgmtCard('Usuarios y permisos',
@@ -516,7 +518,7 @@ function open(s){if(!check())return;section=s;if(s==='catalog'){catalogView='ais
 function reLogin(){session=null;profile=null;localStorage.removeItem(STORE);notice='';if(typeof go==='function')go('manager-login');}
 async function mutate(action,message){
  if(pending)return;pending=true;notice='';
- try{await loadProfile();if(!check())return;await action();notice=message||'Guardado correctamente.';await render();}
+ try{await loadProfile();if(!check())return;var result=await action();notice=(typeof message==='function'?message(result):message)||'Guardado correctamente.';await render();}
  catch(e){notice='No se ha podido guardar: '+e.message+(e.kind==='session_expired'?' Pulsa «Volver a entrar».':'');await render();}
  finally{pending=false;}
 }
@@ -524,6 +526,19 @@ function required(v,what){if(!v)throw Error('Falta '+what);return v;}
 function qty(v){var n=Number(String(v).replace(',','.'));if(!Number.isFinite(n)||n<0)throw Error('Cantidad incorrecta');return n;}
 function uuid(){return crypto.randomUUID();}
 function newCampaign(){if(!isAdmin())return;mutate(function(){return api('campaigns','', 'POST',{name:required(val('campName'),'nombre'),kind:val('campKind'),status:'draft',created_by:getId()});},'Campaña creada en borrador.');}
+/* 0.33.0 · Eliminar campaña (CP000-045): solo Administración. El servidor (inventa.delete_campaign) comprueba
+   el rol y que la confirmación sea exactamente el nombre; borra todo lo que depende de la campaña y deja una fila resumen. */
+var campaignList=[];
+var DELETED_LABELS={counts:'recuentos',assignments:'asignaciones',segments:'tramos',segment_locations:'ubicaciones de tramo',movements:'movimientos',stock_snapshot:'líneas de teórico',incidents:'incidencias'};
+function deletedSummary(r){var d=r&&r.deleted||{};return 'Campaña «'+(r&&r.name||'')+'» eliminada: '+Object.keys(DELETED_LABELS).map(function(k){return Number(d[k]||0)+' '+DELETED_LABELS[k];}).join(', ')+'.';}
+function deleteCampaign(id){
+ if(!isAdmin())return false;
+ var c=campaignList.find(function(x){return x.id===id;});if(!c)return false;
+ var typed=typeof prompt==='function'?prompt('Eliminar la campaña «'+c.name+'»'+(c.status==='active'?' (ACTIVA)':'')+'.\n\nSe borrarán para siempre la campaña y todos sus recuentos, asignaciones, tramos, movimientos, teórico e incidencias. No se puede deshacer.\n\nEscribe el nombre exacto de la campaña para confirmar:',''):null;
+ if(typed===null)return false;
+ if(typed!==c.name){notice='No se ha eliminado: el nombre escrito no coincide exactamente con «'+c.name+'».';render();return false;}
+ return mutate(async function(){var r=await api('rpc/delete_campaign','','POST',{p_campaign:id,p_confirm:typed});return Array.isArray(r)?r[0]:r;},deletedSummary);
+}
 function setCampaign(id,status){if(!isAdmin())return;if(!confirm('¿Confirmar cambio de campaña a '+status+'?'))return;mutate(function(){var body={status:status};if(status==='active')body.starts_at=new Date().toISOString();if(status==='closed')body.closed_at=new Date().toISOString();return api('campaigns','id=eq.'+id,'PATCH',body);},'Estado de campaña actualizado.');}
 function updateAssignment(id){mutate(function(){return api('assignments','id=eq.'+id,'PATCH',{status:val('assStatus_'+id)});},'Estado de asignación actualizado.');}
 /* ── Fase B · Tramos: rango de ubicaciones asignado en un paso a una o dos personas.
@@ -802,7 +817,7 @@ async function importCSV(){
 }
 function newMovement(){mutate(function(){return api('movements','', 'POST',{campaign_id:required(val('moveCamp'),'campaña abierta'),source_location:required(val('moveSource'),'origen'),destination_location:required(val('moveDestination'),'destino'),product_code:required(val('moveProduct'),'artículo'),lot:val('moveLot'),quantity:qty(val('moveQty')),reason:required(val('moveReason'),'motivo'),actor_id:getId(),client_mutation_id:uuid()});},'Movimiento interno registrado sin escribir en BC.');}
 function updateUser(id){if(!isAdmin())return;if(id===getId()&&(!document.getElementById('enabled_'+id).checked||val('role_'+id)!=='admin')){notice='Para evitar bloquear el único administrador, no puedes quitarte el rol ni desactivar tu propia cuenta desde esta pantalla.';render();return;}mutate(function(){var reason=val('reason_'+id);if(reason.length<5)throw Error('Explica el motivo con al menos cinco caracteres.');return api('profiles','user_id=eq.'+id+'&version=eq.'+permissionVersions[id],'PATCH',{role:val('role_'+id),enabled:document.getElementById('enabled_'+id).checked,permission_reason:reason}).then(function(rows){if(!rows.length)throw Error('El perfil cambió en otro dispositivo. Recarga y revisa los permisos.');});},'Permisos actualizados y registrados.');}
-var apiObject={exportCampaignReport:exportCampaignReport,campaignReportRows:campaignReportRows,csvSafe:csvSafe,reLogin:reLogin,clearError:clearError,refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
+var apiObject={deleteCampaign:deleteCampaign,deletedSummary:deletedSummary,exportCampaignReport:exportCampaignReport,campaignReportRows:campaignReportRows,csvSafe:csvSafe,reLogin:reLogin,clearError:clearError,refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
 Object.defineProperty(apiObject,'profile',{get:function(){return profile;}});
 window.INVENTA_MGMT=apiObject;
 window.addEventListener('storage',function(e){if(e.key===STORE){session=null;profile=null;renderSerial++;restore().then(function(){if(typeof go==='function')go('home');});}});

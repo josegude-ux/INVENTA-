@@ -1,5 +1,20 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.33.0 · 2026-11-30 · PROGRAMADO (rama lab/100-borrar-campana-20261130, línea 100)
+
+- **Eliminar campaña (decisión 000 CP000-045).** En Gestión → Campañas, Administración ve en cada campaña, también en la activa, el botón «Eliminar campaña». La app avisa de lo que se borra y pide escribir el nombre exacto. Si no coincide, no llama al servidor. Al terminar muestra el resumen de filas borradas.
+- **Nueva función en el servidor** `inventa.delete_campaign(p_campaign, p_confirm)`:
+  - Seguridad: SECURITY DEFINER con `search_path` fijo. Comprueba `inventa_internal.is_admin()`. EXECUTE revocado a PUBLIC y anon y concedido solo a authenticated.
+  - Si la confirmación no es exactamente el nombre de la campaña, no borra nada.
+  - Orden de borrado: assignments y segment_locations, segments, counts, movements, stock_snapshot, incidents y, por último, campaigns.
+  - Registro: deja una fila resumen en `audit_events` (`DELETE_CAMPAIGN`) y no guarda las filas borradas.
+  - No toca la importación de BC, el catálogo, las ubicaciones, las posiciones fijas ni `segment_actions`, que no tiene clave foránea a campañas.
+- **Migración pendiente de aplicar:** `supabase/visura-unificado-pendiente/20261130180000_inventa_borrar_campana.sql`. Reversión: `reversion_borrar_campana.sql`.
+- **Pruebas:**
+  - Laboratorio `tests/borrar-campana-lab` en PostgreSQL desechable: 29 comprobaciones OK más la reversión. Cubren anon, Operario, Supervisor, Administrador deshabilitado y sesión sin usuario; confirmación incorrecta (mayúsculas, espacio, vacía); campaña activa y cerrada; otra campaña intacta; auditoría.
+  - Añadido el paso correspondiente a la CI con PostgreSQL 17.
+  - Interfaz: nueva `tests/borrar-campana.test.cjs` (6). Total 311/311.
+
 ## 0.32.10 · 2026-11-30 · PROGRAMADO (rama lab/100-sueltas-primero-20261130, línea 100)
 
 - **Recuento: primero las unidades sueltas**, que es lo habitual. Los **palés completos pasan a un desplegable opcional**, «Palés completos (opcional)», cerrado por defecto, porque no todas las ubicaciones tienen palés completos.

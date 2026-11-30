@@ -1,8 +1,8 @@
 {
   "app": "VISURA INVENTA",
-  "version": "0.32.10",
+  "version": "0.33.0",
   "estado": "PROGRAMADO",
-  "rama": "lab/100-sueltas-primero-20261130",
+  "rama": "lab/100-borrar-campana-20261130",
   "fecha": "2026-11-30",
   "supabase": {
     "proyecto": "oevetnszmfxeukcncwji",
