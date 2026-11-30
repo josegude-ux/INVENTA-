@@ -9,6 +9,7 @@ on:
       - 'supabase/homologacion/**'
       - 'tests/tramos-lab/**'
       - 'tests/referencias-lab/**'
+      - 'tests/borrar-campana-lab/**'
       - '.github/workflows/inventa-tramos-ephemeral-db.yml'
 permissions:
   contents: read
@@ -58,3 +59,9 @@ jobs:
         run: |
           psql -X -q -d postgres -c "drop database inventa_tramos_test with (force)" -c "create database inventa_tramos_test"
           bash tests/referencias-lab/run.sh
+      - name: 0.33.0 eliminar campaña (delete_campaign) en una base nueva (anon, Operario, Supervisor, confirmación, auditoría, reversión)
+        run: |
+          psql -X -q -d postgres -c "drop database inventa_tramos_test with (force)" -c "create database inventa_tramos_test"
+          bash tests/borrar-campana-lab/run.sh | tee /tmp/borrar.log
+          grep -q 'BORRAR CAMPAÑA LAB: OK' /tmp/borrar.log
+          ! grep -q 'FALLO' /tmp/borrar.log
