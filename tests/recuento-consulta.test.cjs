@@ -73,9 +73,9 @@ test('3b · sin artículos, sin importación y con fallo: se puede contar otro a
  assert.match(f.last(),/BC no tiene artículos en K00-P01/);assert.match(f.last(),/Segundo recuento \(ciego\)/);
  f=fixture({list:{cycle:1,source:'none',articles:[]}});await atLocation(f);
  assert.match(f.last(),/Aún no hay ninguna importación de BC cargada/);
- f=fixture({fail:true,prompt:'art-9'});await atLocation(f);
+ f=fixture({fail:true});await atLocation(f);
  assert.match(f.last(),/No se pudieron leer los artículos de K00-P01: Esta función aún no está disponible/);
- assert.equal(f.api.other(),true);assert.equal(f.api.view(),'count');assert.match(f.last(),/ART-9 · UD · K00-P01/);
+ assert.equal(f.api.other(),true);assert.equal(f.api.view(),'other','0.32.8: abre el buscador del catálogo');
 });
 
 test('4 · calculadora por apuntes: palés + sueltas, total y quitar apunte',async()=>{
