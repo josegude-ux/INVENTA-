@@ -74,11 +74,12 @@ function articlesHtml(){
  if(!articles)return '<p class="real-counts-help vis-help">Elige una ubicación para ver sus referencias (sin existencias).</p>';
  if(articles.loading)return '<p class="real-counts-help vis-help">Cargando referencias de '+esc(articles.location)+'…</p>';
  if(articles.error)return '<p class="real-counts-help vis-help" role="alert">No se pudieron leer las referencias de '+esc(articles.location)+': '+esc(articles.error)+'. Puedes escribir el artículo abajo.</p>';
- if(!articles.list.length)return '<p class="real-counts-help vis-help">BC no tiene referencias en '+esc(articles.location)+'. Si encuentras alguna, escríbela abajo.</p>';
- return '<h3>Referencias en '+esc(articles.location)+' · '+cycleLabel(articles.cycle)+'</h3><p class="real-counts-help vis-help">Sin existencias de BC. Pulsa la referencia que vas a contar.</p>'
+ if(!articles.list.length)return articles.source==='none'?'<p class="real-counts-help vis-help" role="alert">Aún no hay ninguna importación de BC cargada: no hay referencias que mostrar. Avisa a Administración y, mientras tanto, escribe el artículo abajo.</p>':'<p class="real-counts-help vis-help">BC no tiene referencias en '+esc(articles.location)+'. Si encuentras alguna, escríbela abajo.</p>';
+ return '<h3>Referencias en '+esc(articles.location)+' · '+cycleLabel(articles.cycle)+'</h3><p class="real-counts-help vis-help">Sin existencias'+(articles.source==='bc_current'?' · según la última importación de BC':'')+'. Pulsa la referencia que vas a contar.</p>'
   +articles.list.map(function(a,i){return '<button type="button" class="real-article vis-button-secondary" onclick="INVENTA_REAL.choose('+i+')">'+esc(a.product_code)+' · '+esc(a.description||'')+(a.unit?' · '+esc(a.unit):'')+(a.lot?' · lote '+esc(a.lot):'')+(a.counted?' · ✓ contado':'')+'</button>';}).join('');
 }
 function drawArticles(){var el=document.getElementById('realArticles');if(el)el.innerHTML=articlesHtml();}
+function showArticles(){var el=document.getElementById('realArticles');if(el&&typeof el.scrollIntoView==='function'){try{el.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}}}
 async function loadArticles(){
  var ticket=++articleSerial,a=assignments.find(function(x){return x.id===value('realAssignment');});
  if(!a){articles=null;drawArticles();return null;}
@@ -87,12 +88,25 @@ async function loadArticles(){
   var r=await m().realApi('rpc/location_articles','p_campaign='+encodeURIComponent(a.campaign_id)+'&p_location='+encodeURIComponent(a.location_code),'GET');
   if(Array.isArray(r))r=r[0];
   if(ticket!==articleSerial)return null;
-  articles={location:a.location_code,campaign:a.campaign_id,cycle:(r&&r.cycle)||1,list:Array.isArray(r&&r.articles)?r.articles:[]};
+  articles={location:a.location_code,campaign:a.campaign_id,cycle:(r&&r.cycle)||1,source:(r&&r.source)||'',list:Array.isArray(r&&r.articles)?r.articles:[]};
  }catch(e){if(ticket!==articleSerial)return null;articles={location:a.location_code,campaign:a.campaign_id,error:e.message,list:[]};}
  drawArticles();return articles;
 }
 function setField(id,v){var el=document.getElementById(id);if(el)el.value=v;}
 function choose(i){var a=articles&&articles.list[i];if(!a)return false;setField('realProduct',a.product_code);setField('realLot',a.lot||'');setField('realQty','');message='Cuenta '+a.product_code+(a.lot?' (lote '+a.lot+')':'')+' y escribe la cantidad.';status();return true;}
+/* 0.32.6 · Total en vivo: unidades sueltas + palés × cajas/base × alturas × unidades/caja (igual que al guardar). */
+function totalText(){
+ var el=function(id){var x=document.getElementById(id);return x?String(x.value||'').trim():'';};
+ var loose=el('realQty'),f=[0,1,2,3].map(function(i){return el('realFactor'+i);});
+ if(!loose&&!f.some(Boolean))return 'Total: escribe las unidades sueltas o usa la calculadora de palés.';
+ var n=function(v){var x=Number(String(v).replace(',','.'));return Number.isFinite(x)&&x>=0?x:NaN;};
+ var q=loose?n(loose):0,p=null;
+ if(f.some(Boolean)){if(!f.every(Boolean))return 'Total: rellena los 4 datos del palé (palés, cajas/base, alturas y unidades/caja).';p=f.map(n).reduce(function(a,b){return a*b;},1);}
+ var t=q+(p||0);
+ if(!Number.isFinite(t))return 'Total: revisa los números (usa coma o punto para decimales).';
+ return 'Total a guardar: '+(Math.round(t*1000)/1000).toLocaleString('es-ES')+' unidades'+(p!==null?' ('+(loose?q.toLocaleString('es-ES')+' sueltas + ':'')+(Math.round(p*1000)/1000).toLocaleString('es-ES')+' en palés)':'')+'.';
+}
+function drawTotal(){var el=document.getElementById('realTotal');if(el)el.textContent=totalText();}
 function draw(){
  if(!visible)return;
  var uid=m().getUserId(),latest=counts.filter(function(c){return !counts.some(function(n){return n.previous_id===c.id;});});
@@ -107,9 +121,10 @@ function draw(){
  +'<div id="realArticles" class="real-articles" aria-live="polite">'+articlesHtml()+'</div>'
  +'<div class="real-field vis-field"><label for="realProduct">Artículo (elige una referencia de la lista o escribe otra del catálogo)</label><div class="real-control-wrap vis-control-wrap"><input id="realProduct" class="real-field-control vis-control" autocomplete="off">'+scan+'</div></div>'
  +'<div class="real-field vis-field"><label for="realLot">Lote (si corresponde)</label><input id="realLot" class="real-field-control vis-control" autocomplete="off"></div>'
- +'<div class="real-field vis-field"><label for="realQty">Unidades sueltas</label><input id="realQty" class="real-field-control vis-control" inputmode="decimal" type="text"></div>'
- +'<details class="real-counts-details real-pallet vis-accordion"><summary>Desglose de palés (opcional)'+chevron+'</summary><p class="real-counts-help vis-help">Se suma a unidades sueltas: palés × cajas/base × alturas × unidades/caja.</p>'
- +['Palés','Cajas/base','Alturas','Unidades/caja'].map(function(t,i){return '<div class="real-field vis-field"><label for="realFactor'+i+'">'+t+'</label><input id="realFactor'+i+'" class="real-field-control vis-control" inputmode="decimal"></div>';}).join('')+'</details>'
+ +'<div class="real-field vis-field"><label for="realQty">Unidades sueltas</label><input id="realQty" class="real-field-control vis-control" inputmode="decimal" type="text" oninput="INVENTA_REAL.total()"></div>'
+ +'<details class="real-counts-details real-pallet vis-accordion"><summary>Calculadora de palés completos (opcional)'+chevron+'</summary><p class="real-counts-help vis-help">Se suma a unidades sueltas: palés × cajas/base × alturas × unidades/caja.</p>'
+ +['Palés','Cajas/base','Alturas','Unidades/caja'].map(function(t,i){return '<div class="real-field vis-field"><label for="realFactor'+i+'">'+t+'</label><input id="realFactor'+i+'" class="real-field-control vis-control" inputmode="decimal" oninput="INVENTA_REAL.total()"></div>';}).join('')+'</details>'
+ +'<p id="realTotal" class="real-total vis-help" aria-live="polite">'+totalText()+'</p>'
  +'<div class="real-field vis-field"><label for="realPrevious">Corregir recuento propio (opcional)</label><div class="real-control-wrap vis-control-wrap"><select id="realPrevious" class="real-field-control vis-control">'+option('','Nuevo recuento')+latest.filter(function(c){return c.actor_id===uid;}).map(function(c){return option(c.id,c.location_code+' · '+c.product_code+' · '+c.quantity+' · '+new Date(c.created_at).toLocaleString('es-ES'));}).join('')+'</select>'+chevron+'</div></div>'
  +'<div class="real-field vis-field"><label for="realReason">Motivo obligatorio para correcciones</label><input id="realReason" class="real-field-control vis-control"></div></section>'
  +'<section class="real-counts-card vis-card"><h2>Últimos registros del servidor</h2><p class="real-counts-help vis-help">Leídos: '+esc(lastRead||'Sin lectura confirmada')+'. Hasta 100 registros; pulsa Actualizar en el otro dispositivo.</p>'
@@ -163,14 +178,14 @@ function findLocation(final){
  if(!hit&&!final){var starts=list.filter(function(a){return locKey(a.location_code).indexOf(q)===0;});if(starts.length===1)hit=starts[0];}
  if(hit){
   var sel=document.getElementById('realAssignment');if(sel)sel.value=hit.id;
-  message='Ubicación '+hit.location_code+' seleccionada.';status();loadArticles();
+  message='Ubicación '+hit.location_code+' seleccionada.';status();showArticles();loadArticles();
   if(final&&el)el.value='';
   return true;
  }
  if(final){message=raw.trim()+' no está asignada a esta cuenta. No se puede registrar ahí; avisa a Supervisión si debería estarlo.';status();}
  return false;
 }
-function pick(campaign,code){if(!selectAssignment(campaign,code)){message='Esa ubicación ya no está asignada a esta cuenta. Pulsa Actualizar.';status();return;}loadArticles();}
+function pick(campaign,code){if(!selectAssignment(campaign,code)){message='Esa ubicación ya no está asignada a esta cuenta. Pulsa Actualizar.';status();return;}showArticles();loadArticles();}
 async function handover(){
  try{
   var uid=m().getUserId();if(!uid)throw Error('No hay sesión abierta.');
@@ -212,7 +227,7 @@ async function save(){
   message='Guardado en este dispositivo; pendiente de confirmación.';draw();await sync();
  }catch(e){message=failText(e);status();}
 }
-root.INVENTA_REAL={articles:loadArticles,choose:choose,findLocation:findLocation,pick:pick,handover:handover,isBusy:function(){return busy;},leave:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';},open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;lastRead='';diagnostic='';draw();return reload();},close:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';go('home');},reload:reload,sync:sync,diagnose:diagnose,save:save,flush:flush,payloadEqual:payloadEqual};
+root.INVENTA_REAL={total:drawTotal,totalText:totalText,articles:loadArticles,choose:choose,findLocation:findLocation,pick:pick,handover:handover,isBusy:function(){return busy;},leave:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';},open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;lastRead='';diagnostic='';draw();return reload();},close:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';go('home');},reload:reload,sync:sync,diagnose:diagnose,save:save,flush:flush,payloadEqual:payloadEqual};
 root.addEventListener('online',function(){if(m().isAuthenticated())sync();});
 root.addEventListener('storage',function(e){if(e.key==='visura-inventa-auth-v2'){visible=false;serial++;diagnosticSerial++;diagnostic='';assignments=[];counts=[];segments=[];}else status();});
 })(window);

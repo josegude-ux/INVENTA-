@@ -6,6 +6,15 @@
 - Se añade la comprobación parcial R1–R5, ya hecha (solo lectura, CP100-023). Los pasos H02–H16 no cambian.
 - Se fusiona el main actual en la rama. Nueva prueba `tests/homologacion-guion.test.cjs`. Pruebas: laboratorio de tramos 118 OK + ensayo H02–H16 + reversión 7/7 (PostgreSQL 16 desechable), interfaz 262/262.
 
+## 0.32.6 · 2026-11-30 · PROGRAMADO (rama lab/100-referencias-bc-20261130, línea 100)
+
+- **Corrección: la lista de referencias salía vacía en el entorno real.** En el unificado el BC se carga en `bc_import_lines` (importación vigente) y `stock_snapshot` está vacío. `inventa.location_articles` usa ahora el teórico propio de la campaña si lo hay y, si no, la **importación BC vigente**. Sigue sin devolver existencias. Si no hay ninguna importación, la app lo avisa.
+- Al pulsar una ubicación de «Mi tramo» o buscarla, la pantalla baja hasta la lista de referencias.
+- **Calculadora de palés completos:** el desplegable se llama así y debajo aparece el **total en vivo** (sueltas + palés × cajas/base × alturas × unidades/caja), igual que lo que se guarda.
+- **Informe de campaña:** sin teórico propio usa también la importación BC vigente.
+- Migración **aplicada** en el unificado el 30/11/2026 con AUTORIZO, versión `20261130134651`: `supabase/visura-unificado/20261130134651_inventa_referencias_bc_actual.sql` (solo lectura; sustituye la función). Huella de la función: df4eb549… (igual que en el laboratorio). Reversión: `reversion_referencias_bc_actual.sql`.
+- Pruebas: referencias-lab 30 OK; interfaz 285/285.
+
 ## Sin cambio de versión · 2026-11-30 · registro de la migración de referencias aplicada (línea 100)
 
 - `inventa_referencias_ubicacion` se aplicó en el Supabase unificado el 30/11/2026 con AUTORIZO, como versión `20261130102022`. El archivo pasa de `visura-unificado-pendiente/20261130110000_…` a `visura-unificado/20261130102022_inventa_referencias_ubicacion.sql`, con el mismo contenido (MD5 a10780a9…).

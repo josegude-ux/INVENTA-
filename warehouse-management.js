@@ -754,7 +754,11 @@ async function exportCampaignReport(id){
    fetchAll('counts','select=*,products(description)&'+c+'&order=created_at'),
    fetchAll('incidents','select=location_code,product_code,status&'+c),
    fetchAll('profiles','select=user_id,display_name')]);
-  var rows=campaignReportRows({stock:res[1],counts:res[2],incidents:res[3],profiles:res[4]});
+  var stock=res[1];
+  // 0.32.6 · Sin teórico propio de la campaña, se usa la importación BC vigente (como la lista del operario).
+  if(!stock.length){var cur=await api('bc_import_current','select=import_id');
+   if(cur[0]&&cur[0].import_id)stock=(await fetchAll('bc_import_lines','select=location_code,product_code,lot,quantity,description&import_id=eq.'+encodeURIComponent(cur[0].import_id)+'&order=location_code,product_code,lot')).map(function(l){return {location_code:l.location_code,product_code:l.product_code,lot:l.lot,quantity:l.quantity,products:{description:l.description}};});}
+  var rows=campaignReportRows({stock:stock,counts:res[2],incidents:res[3],profiles:res[4]});
   var name=(res[0][0]&&res[0][0].name||'campaña').replace(/[^0-9A-Za-zÀ-ÿ_-]+/g,'_').slice(0,40);
   var url=URL.createObjectURL(new Blob([csvSafe(rows)],{type:'text/csv;charset=utf-8'}));
   var a=document.createElement('a');a.href=url;a.download='INVENTA_informe_'+name+'_'+new Date().toISOString().slice(0,10)+'.csv';
