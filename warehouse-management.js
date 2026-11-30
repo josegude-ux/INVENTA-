@@ -18,14 +18,31 @@ function select(id,label,rows,valueField,labelField){return '<div class="field">
 function alertBox(){return notice?'<div class="alert" role="status">'+safe(notice)+'</div>':'';}
 function activity(k){notice=k;return k;}
 function authHeaders(){var headers={'apikey':KEY,'Content-Type':'application/json'};if(session&&session.access_token)headers.Authorization='Bearer '+session.access_token;return headers;}
-async function request(url,options){var o=options||{};var headers=authHeaders();if(url.indexOf('/auth/v1/token')===0||url.indexOf('/auth/v1/signup')===0||url.indexOf('/auth/v1/recover')===0||url.indexOf('/auth/v1/verify')===0)delete headers.Authorization;o.headers=Object.assign(headers,o.headers||{});var res=await fetch(BASE+url,o);var data=await res.text(),obj;try{obj=JSON.parse(data);}catch(e){obj=data;}if(!res.ok){var msg=obj&&typeof obj==='object'?(obj.message||obj.msg||obj.error_description||obj.error||obj.hint||obj.code):obj;var err=Error(String(msg||'Error '+res.status));err.status=res.status;err.code=obj&&obj.code;err.errorCode=obj&&typeof obj==='object'?(obj.error_code||null):null;throw err;}return obj;}
+async function request(url,options){var o=options||{};var headers=authHeaders();if(url.indexOf('/auth/v1/token')===0||url.indexOf('/auth/v1/signup')===0||url.indexOf('/auth/v1/recover')===0||url.indexOf('/auth/v1/verify')===0)delete headers.Authorization;o.headers=Object.assign(headers,o.headers||{});var res;try{res=await fetch(BASE+url,o);}catch(e){throw networkError(e);}var data=await res.text(),obj;try{obj=JSON.parse(data);}catch(e){obj=data;}if(!res.ok){var msg=obj&&typeof obj==='object'?(obj.message||obj.msg||obj.error_description||obj.error||obj.hint||obj.code):obj;var err=Error(String(msg||'Error '+res.status));err.status=res.status;err.code=obj&&obj.code;err.errorCode=obj&&typeof obj==='object'?(obj.error_code||null):null;throw clearError(err);}return obj;}
+/* 0.32.4 · Errores claros: los mensajes técnicos del servidor llegan en castellano y con qué hacer.
+   El texto original se conserva en err.raw. Los mensajes que ya escribe el servidor en castellano no se tocan. */
+var SESSION_EXPIRED='La sesión ha caducado. Vuelve a entrar con tu correo y contraseña.';
+function networkError(e){var err=Error('Sin conexión con el servidor. Revisa la cobertura o el wifi y vuelve a intentarlo.');err.status=0;err.kind='network';err.raw=e&&e.message;return err;}
+function clearError(err){
+ var m=String(err.message||''),code=String(err.code||''),mapped=null,kind=null;
+ if(/jwt expired|invalid jwt|jwt.*(malformed|invalid)|token.*(expired|is expired)|refresh token not found|invalid refresh token/i.test(m)||code==='PGRST301'||code==='PGRST303'){mapped=SESSION_EXPIRED;kind='session_expired';}
+ else if(/permission denied|row-level security|not authorized|insufficient privilege/i.test(m)||code==='42501'&&!/[áéíóúñ¿¡]|Solo |No tienes/.test(m)){mapped='No tienes permiso para esta acción. Si crees que debes tenerlo, avisa a un Administrador.';kind='forbidden';}
+ else if(code==='23505'||/duplicate key value/i.test(m)){mapped='Ya existe un registro igual; no se ha guardado de nuevo.';kind='duplicate';}
+ else if(code==='23503'||/violates foreign key/i.test(m)){mapped='Hace referencia a algo que no existe (ubicación, artículo o campaña). Revisa los datos.';kind='reference';}
+ else if(code==='23514'||code==='22P02'||/violates check constraint|invalid input syntax/i.test(m)){mapped='Algún dato no es válido. Revisa cantidades y campos obligatorios.';kind='invalid';}
+ else if(code==='PGRST202'||/could not find the function|schema cache/i.test(m)){mapped='Esta función aún no está disponible en el servidor (falta una actualización). Avisa a soporte.';kind='missing_function';}
+ else if(err.status===429){mapped='Demasiadas peticiones seguidas. Espera un momento y vuelve a intentarlo.';kind='rate_limit';}
+ else if(err.status>=500){mapped='El servidor no responde bien ahora mismo. Inténtalo de nuevo en unos minutos.';kind='server';}
+ if(mapped){err.raw=m;err.message=mapped;err.kind=kind;}
+ return err;
+}
 function saveSession(s){if(s&&!s.expires_at)s.expires_at=Math.floor(Date.now()/1000)+(s.expires_in||3600);session=s;localStorage.setItem(STORE,JSON.stringify(s));}
 async function refresh(){
  if(!session||!session.refresh_token)return false;
  if(refreshTask)return refreshTask;
  refreshTask=(async function(){
   try{saveSession(await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:session.refresh_token})}));return true;}
-  catch(e){if(e.status===400||e.status===401){session=null;profile=null;localStorage.removeItem(STORE);}throw e;}
+  catch(e){if(e.status===400||e.status===401){session=null;profile=null;localStorage.removeItem(STORE);e.raw=e.raw||e.message;e.message=SESSION_EXPIRED;e.kind='session_expired';}throw e;}
  })();
  try{return await refreshTask;}finally{refreshTask=null;}
 }
@@ -339,7 +356,8 @@ function contentFor(tab,d){
    +'<div class="vis-field"><label for="campKind">Tipo</label><select class="vis-control" id="campKind"><option value="micro">Microrecuento</option><option value="annual">Inventario anual</option></select></div>'
    +mgmtButton('Crear campaña en borrador','newCampaign()',true):small('Solo el administrador abre o cierra campañas.'))
    +mgmtCard('Campañas existentes',empty(d.campaigns.map(function(x){return row(x.name,x.kind+' · '+x.status+' · '+ftime(x.created_at))
-    +(isAdmin()&&x.status!=='closed'?mgmtButton(x.status==='draft'?'Abrir campaña: '+x.name:'Cerrar campaña: '+x.name,'setCampaign(\''+x.id+'\',\''+(x.status==='draft'?'active':'closed')+'\')'):'');})));
+    +(isAdmin()&&x.status!=='closed'?mgmtButton(x.status==='draft'?'Abrir campaña: '+x.name:'Cerrar campaña: '+x.name,'setCampaign(\''+x.id+'\',\''+(x.status==='draft'?'active':'closed')+'\')'):'')
+    +(x.status!=='draft'?mgmtButton('Descargar informe (CSV · Excel): '+x.name,'exportCampaignReport(\''+x.id+'\')'):'');})));
  }
  if(tab==='users'){
   return mgmtCard('Usuarios y permisos',
@@ -492,13 +510,14 @@ async function render(){
  try{
  var d=await dataFor(s);if(serial!==renderSerial||s!==section||!check())return;
  show(shell(contentFor(s,d)));
- }catch(e){if(serial===renderSerial)show(shell(mgmtCard('No se pudo cargar',small(e.message)+mgmtButton('Reintentar','render()'))));}
+ }catch(e){if(serial===renderSerial)show(shell(mgmtCard('No se pudo cargar',small(e.message)+(e.kind==='session_expired'?mgmtButton('Volver a entrar','reLogin()',true):mgmtButton('Reintentar','render()')))));}
 }
 function open(s){if(!check())return;section=s;if(s==='catalog'){catalogView='aisles';catalogAisle='';catalogLocation='';}notice='';render();}
+function reLogin(){session=null;profile=null;localStorage.removeItem(STORE);notice='';if(typeof go==='function')go('manager-login');}
 async function mutate(action,message){
  if(pending)return;pending=true;notice='';
  try{await loadProfile();if(!check())return;await action();notice=message||'Guardado correctamente.';await render();}
- catch(e){notice='No se ha podido guardar: '+e.message;await render();}
+ catch(e){notice='No se ha podido guardar: '+e.message+(e.kind==='session_expired'?' Pulsa «Volver a entrar».':'');await render();}
  finally{pending=false;}
 }
 function required(v,what){if(!v)throw Error('Falta '+what);return v;}
@@ -692,6 +711,58 @@ function makeFixedCSV(rows){
   }).join(';');
  }).join('\r\n');
 }
+/* 0.32.4 · Informe de campaña para Supervisión (CSV que abre Excel). Se genera en el navegador con lo que
+   Supervisión ya puede leer (RLS): teórico BC, recuentos vigentes por ciclo, diferencias e incidencias abiertas.
+   No cambia nada en el servidor y el operario nunca llega a esta pantalla. */
+async function fetchAll(table,params){
+ var out=[],page=1000;
+ for(var off=0;;off+=page){var rows=await api(table,params+'&limit='+page+'&offset='+off);out=out.concat(rows||[]);if(!rows||rows.length<page)break;if(off>200000)throw Error('Demasiados registros para un informe en el móvil.');}
+ return out;
+}
+function csvSafe(rows){
+ return '\uFEFF'+rows.map(function(row){return row.map(function(v){
+  var value=String(v===null||v===undefined?'':v);
+  if(/^\s*[=+@]/.test(value)||(/^\s*-/.test(value)&&!/^\s*-\d+(?:\.\d+)?\s*$/.test(value)))value="'"+value;
+  return '"'+value.replace(/"/g,'""')+'"';}).join(';');}).join('\r\n');
+}
+function num(v){return v===null||v===undefined||v===''?'':String(Number(v)).replace('.',',');}
+function campaignReportRows(data){
+ var names={};(data.profiles||[]).forEach(function(p){names[p.user_id]=p.display_name||'Sin nombre';});
+ var replaced={};(data.counts||[]).forEach(function(c){if(c.previous_id)replaced[c.previous_id]=true;});
+ var keys={},order=[];
+ function key(loc,prod,lot){var k=loc+'\u0001'+prod+'\u0001'+(lot||'');if(!keys[k]){keys[k]={location_code:loc,product_code:prod,lot:lot||'',description:'',stock:null,c1:null,c2:null};order.push(k);}return keys[k];}
+ (data.stock||[]).forEach(function(s){var r=key(s.location_code,s.product_code,s.lot);r.stock=s.quantity;r.description=s.products&&s.products.description||r.description;});
+ (data.counts||[]).filter(function(c){return !replaced[c.id];}).sort(function(a,b){return String(a.created_at).localeCompare(String(b.created_at));}).forEach(function(c){
+  var r=key(c.location_code,c.product_code,c.lot);r.description=r.description||(c.products&&c.products.description)||'';
+  if(Number(c.cycle)===2)r.c2=c;else r.c1=c;});
+ var open={};(data.incidents||[]).forEach(function(i){if(i.status!=='resolved'){var k=(i.location_code||'')+'\u0001'+(i.product_code||'');open[k]=(open[k]||0)+1;}});
+ order.sort(function(a,b){var x=keys[a],y=keys[b];return x.location_code.localeCompare(y.location_code,'es',{numeric:true})||x.product_code.localeCompare(y.product_code)||x.lot.localeCompare(y.lot);});
+ function diff(c,stock){return c?num(Number(c.quantity)-Number(stock||0)):'';}
+ function result(c,stock){if(!c)return stock===null?'':'Sin contar';if(c.check_result==='difference_confirmed')return 'Diferencia confirmada';return Number(c.quantity)===Number(stock||0)?'Coincide':'Diferencia';}
+ var head=['Ubicación','Artículo','Descripción','Lote','Teórico BC','Primer recuento','Diferencia 1º','Resultado 1º','Contado por (1º)','Pareja (1º)','Fecha 1º','Segundo recuento','Diferencia 2º','Contado por (2º)','Incidencias abiertas'];
+ return [head].concat(order.map(function(k){var r=keys[k],a=r.c1,b=r.c2;return [r.location_code,r.product_code,r.description,r.lot,num(r.stock),
+  a?num(a.quantity):'',diff(a,r.stock),result(a,r.stock),a?names[a.actor_id]||'':'',a&&a.partner_id?names[a.partner_id]||'':'',a?ftime(a.created_at):'',
+  b?num(b.quantity):'',diff(b,r.stock),b?names[b.actor_id]||'':'',open[r.location_code+'\u0001'+r.product_code]||''];}));
+}
+async function exportCampaignReport(id){
+ if(!isManager()||!id)return;
+ notice='Preparando el informe…';await render();
+ try{
+  var c='campaign_id=eq.'+encodeURIComponent(id);
+  var res=await Promise.all([api('campaigns','select=name&id=eq.'+encodeURIComponent(id)),
+   fetchAll('stock_snapshot','select=location_code,product_code,lot,quantity,products(description)&'+c+'&order=location_code,product_code,lot'),
+   fetchAll('counts','select=*,products(description)&'+c+'&order=created_at'),
+   fetchAll('incidents','select=location_code,product_code,status&'+c),
+   fetchAll('profiles','select=user_id,display_name')]);
+  var rows=campaignReportRows({stock:res[1],counts:res[2],incidents:res[3],profiles:res[4]});
+  var name=(res[0][0]&&res[0][0].name||'campaña').replace(/[^0-9A-Za-zÀ-ÿ_-]+/g,'_').slice(0,40);
+  var url=URL.createObjectURL(new Blob([csvSafe(rows)],{type:'text/csv;charset=utf-8'}));
+  var a=document.createElement('a');a.href=url;a.download='INVENTA_informe_'+name+'_'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},10000);
+  notice='Informe descargado: '+(rows.length-1)+' líneas.';
+ }catch(e){notice='No se pudo preparar el informe: '+e.message;}
+ await render();
+}
 function exportFixedReport(){
  if(!isAdmin()||section!=='fixed')return;
  var csv=makeFixedCSV(fixedReportRows);
@@ -727,7 +798,7 @@ async function importCSV(){
 }
 function newMovement(){mutate(function(){return api('movements','', 'POST',{campaign_id:required(val('moveCamp'),'campaña abierta'),source_location:required(val('moveSource'),'origen'),destination_location:required(val('moveDestination'),'destino'),product_code:required(val('moveProduct'),'artículo'),lot:val('moveLot'),quantity:qty(val('moveQty')),reason:required(val('moveReason'),'motivo'),actor_id:getId(),client_mutation_id:uuid()});},'Movimiento interno registrado sin escribir en BC.');}
 function updateUser(id){if(!isAdmin())return;if(id===getId()&&(!document.getElementById('enabled_'+id).checked||val('role_'+id)!=='admin')){notice='Para evitar bloquear el único administrador, no puedes quitarte el rol ni desactivar tu propia cuenta desde esta pantalla.';render();return;}mutate(function(){var reason=val('reason_'+id);if(reason.length<5)throw Error('Explica el motivo con al menos cinco caracteres.');return api('profiles','user_id=eq.'+id+'&version=eq.'+permissionVersions[id],'PATCH',{role:val('role_'+id),enabled:document.getElementById('enabled_'+id).checked,permission_reason:reason}).then(function(rows){if(!rows.length)throw Error('El perfil cambió en otro dispositivo. Recarga y revisa los permisos.');});},'Permisos actualizados y registrados.');}
-var apiObject={refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
+var apiObject={exportCampaignReport:exportCampaignReport,campaignReportRows:campaignReportRows,csvSafe:csvSafe,reLogin:reLogin,clearError:clearError,refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
 Object.defineProperty(apiObject,'profile',{get:function(){return profile;}});
 window.INVENTA_MGMT=apiObject;
 window.addEventListener('storage',function(e){if(e.key===STORE){session=null;profile=null;renderSerial++;restore().then(function(){if(typeof go==='function')go('home');});}});

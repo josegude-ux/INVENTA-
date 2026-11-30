@@ -6,6 +6,14 @@
 - Se añade la comprobación parcial R1–R5, ya hecha (solo lectura, CP100-023). Los pasos H02–H16 no cambian.
 - Se fusiona el main actual en la rama. Nueva prueba `tests/homologacion-guion.test.cjs`. Pruebas: laboratorio de tramos 118 OK + ensayo H02–H16 + reversión 7/7 (PostgreSQL 16 desechable), interfaz 262/262.
 
+## 0.32.4 · 2026-11-30 · PROGRAMADO (rama lab/100-mejoras-0324-20261130, línea 100)
+
+- **Informe de campaña (Supervisión):** en Gestión → Campañas, «Descargar informe (CSV · Excel)». Una línea por ubicación, artículo y lote con el teórico BC, el primer y el segundo recuento vigentes (las correcciones sustituyen al original), las diferencias, quién contó, la pareja y las incidencias abiertas. Se genera en el navegador, por páginas de 1000 filas, y neutraliza fórmulas. Sin cambios en el servidor.
+- **Buscar o escanear ubicación (Mis recuentos):** campo nuevo que acepta lectores que escriben el código y pulsan Intro. Solo selecciona ubicaciones asignadas a la cuenta; si no lo está, lo dice. Mientras se escribe, elige solo si hay una única coincidencia.
+- **Errores claros:** los errores técnicos («JWT expired», «permission denied», «Failed to fetch», claves duplicadas, función no disponible, 429 y 5xx) llegan en castellano y dicen qué hacer. Los mensajes del servidor ya escritos en castellano no se tocan.
+- **Sesión caducada:** botón «Volver a entrar» en Gestión. En Mis recuentos se avisa de cuántos apuntes siguen guardados en el móvil.
+- Pruebas: 275/275 (13 nuevas en tests/mejoras-0324.test.cjs). No necesita migración. Es independiente de la 0.32.2 (PR #34).
+
 ## 0.32.3 · 2026-11-21 · PROBADO LAB (rama lab/100-recuperar-contrasena-20261119, línea 100)
 
 - Renumerada desde 0.32.2 por decisión del usuario (CP000-030): la 0.32.2 queda reservada al recuento ciego. Mismo contenido funcional.
