@@ -6,6 +6,14 @@
 - Se añade la comprobación parcial R1–R5, ya hecha (solo lectura, CP100-023). Los pasos H02–H16 no cambian.
 - Se fusiona el main actual en la rama. Nueva prueba `tests/homologacion-guion.test.cjs`. Pruebas: laboratorio de tramos 118 OK + ensayo H02–H16 + reversión 7/7 (PostgreSQL 16 desechable), interfaz 262/262.
 
+## 0.32.5 · 2026-11-30 · PROGRAMADO (rama lab/100-referencias-ubicacion-20261130, línea 100)
+
+- **Recuento ciego = referencias sin existencias** (definición del usuario, 30/11): al elegir, buscar o escanear una ubicación, Mis recuentos muestra las referencias que BC tiene en ella (código, descripción, unidad y lote) y marca las ya contadas en el ciclo. **Nunca muestra existencias.** Al pulsar una referencia se rellenan el artículo y el lote; se puede escribir otra que no esté en la lista.
+- El registro de recuentos no cambia: no hay comparación ni límite de intentos.
+- Migración pendiente de 000: `supabase/visura-unificado-pendiente/20261130110000_inventa_referencias_ubicacion.sql`. Solo añade funciones de lectura (`inventa.location_articles`) y no toca tablas ni permisos. Reversión: `reversion_referencias_ubicacion.sql`. Sin ella, la app avisa y deja escribir el artículo como hasta ahora.
+- Sustituye en alcance a la PR #34 (comparación ciega con 2 intentos), que queda para cerrar o archivar.
+- Pruebas: laboratorio `tests/referencias-lab` 19 OK en PostgreSQL desechable; interfaz 281/281 (6 nuevas).
+
 ## 0.32.4 · 2026-11-30 · PROGRAMADO (rama lab/100-mejoras-0324-20261130, línea 100)
 
 - **Informe de campaña (Supervisión):** en Gestión → Campañas, «Descargar informe (CSV · Excel)». Una línea por ubicación, artículo y lote con el teórico BC, el primer y el segundo recuento vigentes (las correcciones sustituyen al original), las diferencias, quién contó, la pareja y las incidencias abiertas. Se genera en el navegador, por páginas de 1000 filas, y neutraliza fórmulas. Sin cambios en el servidor.

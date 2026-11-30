@@ -4,6 +4,7 @@
 (function(root){
 'use strict';
 var visible=false,busy=false,serial=0,assignments=[],counts=[],segments=[],message='',lastRead='',diagnostic='',diagnosticBusy=false,diagnosticSerial=0;
+var articles=null,articleSerial=0;
 function m(){return root.INVENTA_MGMT;}
 function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function value(id){var el=document.getElementById(id);return el?el.value.trim():'';}
@@ -67,6 +68,31 @@ function tramoCard(s){
   +(s.partner_id?'<p class="real-counts-help vis-help">Cada apunte queda a nombre de quien tiene la sesión abierta. Para el relevo, envía lo pendiente y que '+esc(s.partner_name||'tu pareja')+' inicie sesión en este móvil.</p><button type="button" class="vis-button-secondary" onclick="INVENTA_REAL.handover()">'+esc('Relevo: pasar a '+(s.partner_name||'la pareja'))+'</button>':'')
   +'</section>';
 }
+/* 0.32.5 · Recuento ciego: la lista muestra las referencias que BC tiene en la ubicación, nunca sus existencias. */
+function cycleLabel(c){return Number(c)===2?'Segundo recuento':'Primer recuento';}
+function articlesHtml(){
+ if(!articles)return '<p class="real-counts-help vis-help">Elige una ubicación para ver sus referencias (sin existencias).</p>';
+ if(articles.loading)return '<p class="real-counts-help vis-help">Cargando referencias de '+esc(articles.location)+'…</p>';
+ if(articles.error)return '<p class="real-counts-help vis-help" role="alert">No se pudieron leer las referencias de '+esc(articles.location)+': '+esc(articles.error)+'. Puedes escribir el artículo abajo.</p>';
+ if(!articles.list.length)return '<p class="real-counts-help vis-help">BC no tiene referencias en '+esc(articles.location)+'. Si encuentras alguna, escríbela abajo.</p>';
+ return '<h3>Referencias en '+esc(articles.location)+' · '+cycleLabel(articles.cycle)+'</h3><p class="real-counts-help vis-help">Sin existencias de BC. Pulsa la referencia que vas a contar.</p>'
+  +articles.list.map(function(a,i){return '<button type="button" class="real-article vis-button-secondary" onclick="INVENTA_REAL.choose('+i+')">'+esc(a.product_code)+' · '+esc(a.description||'')+(a.unit?' · '+esc(a.unit):'')+(a.lot?' · lote '+esc(a.lot):'')+(a.counted?' · ✓ contado':'')+'</button>';}).join('');
+}
+function drawArticles(){var el=document.getElementById('realArticles');if(el)el.innerHTML=articlesHtml();}
+async function loadArticles(){
+ var ticket=++articleSerial,a=assignments.find(function(x){return x.id===value('realAssignment');});
+ if(!a){articles=null;drawArticles();return null;}
+ articles={location:a.location_code,campaign:a.campaign_id,loading:true,list:[]};drawArticles();
+ try{
+  var r=await m().realApi('rpc/location_articles','p_campaign='+encodeURIComponent(a.campaign_id)+'&p_location='+encodeURIComponent(a.location_code),'GET');
+  if(Array.isArray(r))r=r[0];
+  if(ticket!==articleSerial)return null;
+  articles={location:a.location_code,campaign:a.campaign_id,cycle:(r&&r.cycle)||1,list:Array.isArray(r&&r.articles)?r.articles:[]};
+ }catch(e){if(ticket!==articleSerial)return null;articles={location:a.location_code,campaign:a.campaign_id,error:e.message,list:[]};}
+ drawArticles();return articles;
+}
+function setField(id,v){var el=document.getElementById(id);if(el)el.value=v;}
+function choose(i){var a=articles&&articles.list[i];if(!a)return false;setField('realProduct',a.product_code);setField('realLot',a.lot||'');setField('realQty','');message='Cuenta '+a.product_code+(a.lot?' (lote '+a.lot+')':'')+' y escribe la cantidad.';status();return true;}
 function draw(){
  if(!visible)return;
  var uid=m().getUserId(),latest=counts.filter(function(c){return !counts.some(function(n){return n.previous_id===c.id;});});
@@ -77,8 +103,9 @@ function draw(){
  +'<section class="real-counts-card real-sync-card vis-card" aria-label="Sincronización"><div class="real-sync-line"><p id="realSyncStatus" role="status" aria-live="polite"></p><button type="button" class="real-counts-icon vis-icon-button vis-icon-button--outline" onclick="INVENTA_REAL.reload()" aria-label="Actualizar lecturas" title="Actualizar lecturas">'+refresh+'</button></div><button type="button" class="real-counts-primary vis-button-primary" onclick="INVENTA_REAL.sync()">Sincronizar y comprobar servidor</button><details class="real-counts-details real-diagnostic vis-accordion"><summary>Diagnóstico'+chevron+'</summary><button type="button" class="real-counts-secondary vis-button-secondary" onclick="INVENTA_REAL.diagnose()">Comprobar acceso REAL · solo lectura</button><p id="realDiagStatus" role="status" aria-live="polite"></p><p class="real-counts-help vis-help">Esta comprobación no guarda recuentos ni modifica la base de datos.</p></details></section>'
  +'<section class="real-counts-card real-counts-form vis-card vis-card--form"><h2>Registrar recuento</h2><p class="real-counts-help vis-help">'+(segments.length?'Elige la ubicación (por defecto, la siguiente de tu tramo).':'Selecciona una asignación activa.')+(isPair()?' Recuento en pareja: un móvil y un único recuento.':'')+'</p>'
  +'<div class="real-field vis-field"><label for="realFindLoc">Buscar o escanear ubicación</label><input id="realFindLoc" class="real-field-control vis-control" autocomplete="off" autocapitalize="characters" enterkeyhint="search" placeholder="Ej.: K00-P02" oninput="INVENTA_REAL.findLocation(false)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();INVENTA_REAL.findLocation(true);}"></div>'
- +'<div class="real-field vis-field"><label for="realAssignment">Ubicación asignada</label><div class="real-control-wrap vis-control-wrap"><select class="real-field-control vis-control" id="realAssignment">'+option('','Seleccionar…')+sortedAssignments().map(function(a){return option(a.id,a.location_code+' · '+a.campaigns.name);}).join('')+'</select>'+chevron+'</div></div>'
- +'<div class="real-field vis-field"><label for="realProduct">Código del artículo del catálogo</label><div class="real-control-wrap vis-control-wrap"><input id="realProduct" class="real-field-control vis-control" autocomplete="off">'+scan+'</div></div>'
+ +'<div class="real-field vis-field"><label for="realAssignment">Ubicación asignada</label><div class="real-control-wrap vis-control-wrap"><select class="real-field-control vis-control" id="realAssignment" onchange="INVENTA_REAL.articles()">'+option('','Seleccionar…')+sortedAssignments().map(function(a){return option(a.id,a.location_code+' · '+a.campaigns.name);}).join('')+'</select>'+chevron+'</div></div>'
+ +'<div id="realArticles" class="real-articles" aria-live="polite">'+articlesHtml()+'</div>'
+ +'<div class="real-field vis-field"><label for="realProduct">Artículo (elige una referencia de la lista o escribe otra del catálogo)</label><div class="real-control-wrap vis-control-wrap"><input id="realProduct" class="real-field-control vis-control" autocomplete="off">'+scan+'</div></div>'
  +'<div class="real-field vis-field"><label for="realLot">Lote (si corresponde)</label><input id="realLot" class="real-field-control vis-control" autocomplete="off"></div>'
  +'<div class="real-field vis-field"><label for="realQty">Unidades sueltas</label><input id="realQty" class="real-field-control vis-control" inputmode="decimal" type="text"></div>'
  +'<details class="real-counts-details real-pallet vis-accordion"><summary>Desglose de palés (opcional)'+chevron+'</summary><p class="real-counts-help vis-help">Se suma a unidades sueltas: palés × cajas/base × alturas × unidades/caja.</p>'
@@ -125,7 +152,7 @@ async function reload(){
  }catch(e){message=e.message;status();if(!lastRead)draw();}
 }
 function selectAssignment(campaign,code){var a=assignments.find(function(x){return x.campaign_id===campaign&&x.location_code===code;});var el=document.getElementById('realAssignment');if(a&&el){el.value=a.id;return true;}return false;}
-function preselect(){for(var s of segments){var n=nextPending(s);if(n.length&&selectAssignment(s.campaign_id,n[0].code))return;}}
+function preselect(){for(var s of segments){var n=nextPending(s);if(n.length&&selectAssignment(s.campaign_id,n[0].code))return loadArticles();}}
 /* 0.32.4 · Buscar o escanear ubicación: vale con lectores que escriben el código y pulsan Intro.
    Solo selecciona ubicaciones asignadas a esta cuenta; si no lo está, lo dice y no deja registrar ahí. */
 function locKey(v){return String(v||'').toUpperCase().replace(/[^0-9A-Z]/g,'');}
@@ -136,14 +163,14 @@ function findLocation(final){
  if(!hit&&!final){var starts=list.filter(function(a){return locKey(a.location_code).indexOf(q)===0;});if(starts.length===1)hit=starts[0];}
  if(hit){
   var sel=document.getElementById('realAssignment');if(sel)sel.value=hit.id;
-  message='Ubicación '+hit.location_code+' seleccionada.';status();
+  message='Ubicación '+hit.location_code+' seleccionada.';status();loadArticles();
   if(final&&el)el.value='';
   return true;
  }
  if(final){message=raw.trim()+' no está asignada a esta cuenta. No se puede registrar ahí; avisa a Supervisión si debería estarlo.';status();}
  return false;
 }
-function pick(campaign,code){if(!selectAssignment(campaign,code)){message='Esa ubicación ya no está asignada a esta cuenta. Pulsa Actualizar.';status();}}
+function pick(campaign,code){if(!selectAssignment(campaign,code)){message='Esa ubicación ya no está asignada a esta cuenta. Pulsa Actualizar.';status();return;}loadArticles();}
 async function handover(){
  try{
   var uid=m().getUserId();if(!uid)throw Error('No hay sesión abierta.');
@@ -185,7 +212,7 @@ async function save(){
   message='Guardado en este dispositivo; pendiente de confirmación.';draw();await sync();
  }catch(e){message=failText(e);status();}
 }
-root.INVENTA_REAL={findLocation:findLocation,pick:pick,handover:handover,isBusy:function(){return busy;},leave:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';},open:function(){visible=true;assignments=[];counts=[];segments=[];lastRead='';diagnostic='';draw();return reload();},close:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';go('home');},reload:reload,sync:sync,diagnose:diagnose,save:save,flush:flush,payloadEqual:payloadEqual};
+root.INVENTA_REAL={articles:loadArticles,choose:choose,findLocation:findLocation,pick:pick,handover:handover,isBusy:function(){return busy;},leave:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';},open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;lastRead='';diagnostic='';draw();return reload();},close:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';go('home');},reload:reload,sync:sync,diagnose:diagnose,save:save,flush:flush,payloadEqual:payloadEqual};
 root.addEventListener('online',function(){if(m().isAuthenticated())sync();});
 root.addEventListener('storage',function(e){if(e.key==='visura-inventa-auth-v2'){visible=false;serial++;diagnosticSerial++;diagnostic='';assignments=[];counts=[];segments=[];}else status();});
 })(window);
