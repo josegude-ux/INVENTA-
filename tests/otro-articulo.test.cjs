@@ -124,3 +124,25 @@ test('7b · memoria del palé dañada no rompe el recuento',async()=>{
  const f=fixture({storage:{'inventa-pallet-v1:op-1':'{roto'}});await atLocation(f);
  assert.equal(f.api.choose(0),true);assert.match(f.last(),/id="realFactor1"[^>]*value=""/);
 });
+
+// ── 0.32.10 · sueltas primero, palés en desplegable opcional ──
+test('8 · el recuento muestra primero las sueltas y los palés en un desplegable cerrado',async()=>{
+ const f=fixture();await atLocation(f);f.api.choose(0);
+ const h=f.last();
+ assert.ok(h.indexOf('id="realQty"')<h.indexOf('id="realPallets"'),'sueltas antes que palés');
+ assert.match(h,/<details id="realPallets"[^>]*ontoggle="INVENTA_REAL\.pallets\(this\.open\)">/);
+ assert.doesNotMatch(h,/<details id="realPallets"[^>]* open/,'cerrado por defecto');
+ assert.match(h,/Palés completos \(opcional\)/);
+ f.set('realQty','5');assert.equal(f.api.addLoose(),true,'se cuenta solo con sueltas');
+ assert.doesNotMatch(f.last(),/<details id="realPallets"[^>]* open/,'añadir sueltas no lo abre');
+});
+
+test('9 · el desplegable se queda abierto al usarlo y se abre solo si el artículo ya se contó con palés',async()=>{
+ const f=fixture();await atLocation(f);f.api.choose(0);
+ f.api.pallets(true);f.set('realFactor0','2');f.set('realFactor1','8');f.set('realFactor2','4');f.set('realFactor3','6');f.api.addPallet();
+ assert.match(f.last(),/<details id="realPallets"[^>]* open/,'sigue abierto tras añadir');
+ f.api.back();f.api.choose(0);
+ assert.match(f.last(),/<details id="realPallets"[^>]* open/,'abierto: este artículo usa palés');
+ f.api.back();f.api.other();await f.api.searchProducts('zumo',true);f.api.pickProduct(0);
+ assert.doesNotMatch(f.last(),/<details id="realPallets"[^>]* open/,'otro artículo empieza cerrado');
+});
