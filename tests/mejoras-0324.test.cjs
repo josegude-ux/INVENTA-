@@ -166,3 +166,15 @@ test('sesión caducada al enviar: aviso claro y el apunte sigue en el móvil',as
  assert.equal(JSON.parse(f.memory.get('inventa-count-outbox-v1:op-1')).length,1);
  assert.match(f.status(),/sesión ha caducado.*1 apunte sigue guardado en este móvil/);
 });
+
+test('0.32.6 · informe: sin teórico de campaña usa la importación BC vigente',async()=>{
+ const h=mgmt({storage:{'visura-inventa-auth-v2':JSON.stringify({access_token:'t',refresh_token:'r',expires_at:FUTURE(),user:{id:'u-1'}})},
+  tables:{campaigns:[{name:'Inventario ficticio'}],stock_snapshot:[],counts:[],incidents:[],profiles:NAMES,
+   bc_import_current:[{import_id:'imp-1'}],
+   bc_import_lines:[{location_code:'K00-P01',product_code:'ART-1',lot:'',quantity:12,description:'Cerveza ficticia'}]}});
+ await h.boot();
+ await h.api.exportCampaignReport('00000000-0000-4000-8000-00000000ca01');
+ assert.ok(h.calls.some(c=>/bc_import_lines\?.*import_id=eq\.imp-1/.test(c.url)),'lee las líneas de la importación vigente');
+ const line=h.blobs[0].text.split('\r\n')[1];
+ assert.equal(line,'"K00-P01";"ART-1";"Cerveza ficticia";"";"12";"";"";"Sin contar";"";"";"";"";"";"";""');
+});

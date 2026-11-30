@@ -71,3 +71,37 @@ test('sin ubicación elegida no se consulta nada',async()=>{
  f.els.get('realAssignment').value='';await f.api.articles();
  assert.equal(f.calls.filter(x=>x.table==='rpc/location_articles').length,0);
 });
+
+// ── 0.32.6 ──
+test('origen «bc_current»: lo indica; origen «none»: avisa de que falta la importación de BC',async()=>{
+ let f=fixture({list:{cycle:1,source:'bc_current',articles:LIST.articles}});await ready(f);
+ assert.match(f.list(),/Sin existencias · según la última importación de BC/);
+ f=fixture({list:{cycle:1,source:'none',articles:[]}});await ready(f);
+ assert.match(f.list(),/Aún no hay ninguna importación de BC cargada/);
+});
+
+test('pulsar una ubicación del tramo lleva a la lista de referencias',async()=>{
+ const f=fixture();await f.api.open();let scrolled=0;
+ f.els.get('realArticles').scrollIntoView=()=>{scrolled++;};
+ f.api.pick('camp-1','K00-P02');await new Promise(r=>setImmediate(r));
+ assert.equal(scrolled,1);
+ assert.match(f.calls.filter(x=>x.table==='rpc/location_articles').at(-1).params,/p_location=K00-P02/);
+});
+
+test('calculadora de palés: total en vivo igual que al guardar',async()=>{
+ const f=fixture();await f.api.open();
+ assert.match(f.last(),/Calculadora de palés completos \(opcional\)/);
+ assert.match(f.last(),/id="realTotal"/);
+ const set=(id,v)=>{f.values[id]=f.values[id]||{value:''};f.values[id].value=v;};
+ assert.match(f.api.totalText(),/escribe las unidades sueltas o usa la calculadora/);
+ set('realQty','5');set('realFactor0','2');
+ assert.match(f.api.totalText(),/rellena los 4 datos del palé/);
+ set('realFactor1','8');set('realFactor2','4');set('realFactor3','6');
+ assert.equal(f.api.totalText(),'Total a guardar: 389 unidades (5 sueltas + 384 en palés).');
+ set('realQty','');
+ assert.equal(f.api.totalText(),'Total a guardar: 384 unidades (384 en palés).');
+ f.els.set('realAssignment',{value:'as-1'});f.values.realProduct.value='ART-1';
+ await f.api.save();
+ const post=f.calls.find(x=>x.method==='POST');
+ assert.equal(post.body.quantity,384,'se guarda lo mismo que muestra el total');
+});
