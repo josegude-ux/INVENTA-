@@ -12,7 +12,7 @@
 - Al pulsar una ubicación de «Mi tramo» o buscarla, la pantalla baja hasta la lista de referencias.
 - **Calculadora de palés completos:** el desplegable se llama así y debajo aparece el **total en vivo** (sueltas + palés × cajas/base × alturas × unidades/caja), igual que lo que se guarda.
 - **Informe de campaña:** sin teórico propio usa también la importación BC vigente.
-- Migración pendiente de 000: `20261130140000_inventa_referencias_bc_actual.sql` (solo lectura; sustituye la función). Reversión: `reversion_referencias_bc_actual.sql`.
+- Migración **aplicada** en el unificado el 30/11/2026 con AUTORIZO, versión `20261130134651`: `supabase/visura-unificado/20261130134651_inventa_referencias_bc_actual.sql` (solo lectura; sustituye la función). Huella de la función: df4eb549… (igual que en el laboratorio). Reversión: `reversion_referencias_bc_actual.sql`.
 - Pruebas: referencias-lab 30 OK; interfaz 285/285.
 
 ## Sin cambio de versión · 2026-11-30 · registro de la migración de referencias aplicada (línea 100)

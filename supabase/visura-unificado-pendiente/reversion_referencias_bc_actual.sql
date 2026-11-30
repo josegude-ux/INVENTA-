@@ -1,5 +1,5 @@
 -- PROPUESTA PARA 000 · NO APLICAR SIN DECISIÓN DE 000 Y «AUTORIZO».
--- Reversión de 20261130140000_inventa_referencias_bc_actual.sql: vuelve a la función de la 0.32.5 (solo stock_snapshot).
+-- Reversión de 20261130134651_inventa_referencias_bc_actual.sql (aplicada el 30/11/2026): vuelve a la función de la 0.32.5 (solo stock_snapshot).
 begin;
 create or replace function inventa.location_articles(p_campaign uuid,p_location text) returns jsonb
 language plpgsql stable security definer set search_path='' as $$

@@ -9,4 +9,4 @@ Definición del usuario (30/11/2026): **recuento ciego = mostrar las referencias
 
 ## 0.32.6 · origen de las referencias
 - Si la campaña tiene teórico propio (`stock_snapshot`), se usa ese; si no, la importación BC vigente (`bc_import_current` → `bc_import_lines`). La respuesta incluye `source`: `campaign`, `bc_current` o `none`.
-- Migración: `supabase/visura-unificado-pendiente/20261130140000_inventa_referencias_bc_actual.sql`.
+- Migración aplicada (versión `20261130134651`): `supabase/visura-unificado/20261130134651_inventa_referencias_bc_actual.sql`.
