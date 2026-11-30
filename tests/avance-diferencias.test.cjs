@@ -12,7 +12,7 @@ const BC=[
  {location_code:'E01-P02',product_code:'ART-2000',description:'Zumo ficticio',unit:'UD',quantity:36},
  {location_code:'A04-P02',product_code:'ART-0412',description:'Refresco ficticio',unit:'LATA',quantity:60},
  {location_code:'A04-P03',product_code:'ART-0500',description:'Agua ficticia',unit:'UD',quantity:3},
- {location_code:'A04-P03',product_code:'ART-0500',description:'Agua ficticia',unit:'UD',quantity:7}, // otro lote: se suma (10)
+ {location_code:'A04-P03',product_code:'ART-0500',description:'Agua ficticia',unit:'UD',quantity:7}, // otra línea de BC del mismo artículo y ubicación: se suma (10)
  {location_code:'K00-P01',product_code:'ART-9',description:'Pendiente ficticio',unit:'UD',quantity:5}];
 const C=(id,loc,p,q,actor,extra={})=>Object.assign({id,location_code:loc,product_code:p,quantity:q,actor_id:actor,cycle:1,previous_id:null,created_at:'2026-11-30T10:0'+id.slice(-1)+':00Z'},extra);
 const COUNTS=[
@@ -42,14 +42,14 @@ test('1 · umbral: grande con más de 5 unidades o más del 10 %; 10 % exacto es
  assert.equal(D.classify(48,'47,5'.replace(',','.')).kind,'small');
 });
 
-test('2 · diferencias: recuento vigente (corrección y ciclo 2), lotes sumados y orden por gravedad',()=>{
+test('2 · diferencias: recuento vigente (corrección y ciclo 2), líneas de BC sumadas y orden por gravedad',()=>{
  const r=D.compute(data());
  const key=x=>x.location_code+'/'+x.product_code+'='+x.kind+':'+x.diff;
  assert.deepEqual(r.diffs.map(key),['A04-P02/ART-0412=big:-60','A04-P02/ART-0900=big:24','E01-P02/ART-0331=big:-24','A04-P03/ART-0500=small:-1','E01-P02/ART-1503=small:-1']);
  const e=r.locations.find(l=>l.code==='E01-P02');
  assert.equal(e.lines.find(l=>l.product_code==='ART-2000').kind,'ok','la corrección sustituye al original');
  assert.equal(e.lines.find(l=>l.product_code==='ART-0331').actor,'Operario Uno');
- assert.equal(r.locations.find(l=>l.code==='A04-P03').lines[0].bc,10,'dos lotes del mismo artículo se suman');
+ assert.equal(r.locations.find(l=>l.code==='A04-P03').lines[0].bc,10,'varias líneas de BC del mismo artículo y ubicación se suman (sin lotes)');
  // ciclo 2 manda sobre el 1
  const r2=D.compute({...data(),counts:COUNTS.concat([C('c8','E01-P02','ART-0331',120,'u2',{cycle:2,created_at:'2026-11-30T09:00:00Z'})])});
  assert.equal(r2.locations.find(l=>l.code==='E01-P02').lines.find(l=>l.product_code==='ART-0331').kind,'ok');
@@ -79,7 +79,7 @@ test('4 · por persona y ubicaciones ya en 2º recuento',()=>{
 const FUTURE=()=>Math.floor(Date.now()/1000)+3600;
 const tick=async()=>{for(let i=0;i<8;i++)await new Promise(r=>setImmediate(r));};
 function mgmt(opts={}){
- const calls=[],html=[];let confirmAnswer=true;
+ const calls=[],html=[],blobs=[],printed=[];let confirmAnswer=true;
  const store=new Map([['visura-inventa-auth-v2',JSON.stringify({access_token:'t',refresh_token:'r',expires_at:FUTURE(),user:{id:'s-1'}})]]);
  const fetch=async(url,o={})=>{
   const p=decodeURIComponent(url.replace(/^https:\/\/[^/]+/,'')),method=o.method||'GET';calls.push({p,method,body:o.body?JSON.parse(o.body):null});
@@ -97,11 +97,11 @@ function mgmt(opts={}){
   return reply(200,[]);
  };
  const doc={getElementById:id=>({value:'',textContent:''}),createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}};
- const listeners={};const win={INVENTA_DIFF:D,location:{href:'https://example.invalid/INVENTA-/'},history:{replaceState(){}},addEventListener:(k,f)=>{listeners[k]=f;}};
+ const listeners={};const win={open:()=>({document:{open(){},write:t=>printed.push(t),close(){}}}),INVENTA_DIFF:D,location:{href:'https://example.invalid/INVENTA-/'},history:{replaceState(){}},addEventListener:(k,f)=>{listeners[k]=f;}};
  const factory=new Function('window','document','fetch','localStorage','crypto','place','go','managerUser','consultUser','screen','confirm','homeIcon','URL','Blob','setTimeout','prompt',wm+';\nreturn window.INVENTA_MGMT;');
  const api=factory(win,doc,fetch,{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},{randomUUID:()=>'mut-'+calls.length},
-  h=>html.push(h),()=>{},'','','management',()=>confirmAnswer,n=>'<svg data-icon="'+n+'"></svg>',{createObjectURL:()=>'blob:x',revokeObjectURL(){}},function(){},()=>{},()=>null);
- return {api,calls,html,last:()=>html.at(-1)||'',confirm:v=>confirmAnswer=v,boot:async()=>{listeners.DOMContentLoaded&&listeners.DOMContentLoaded();await tick();},
+  h=>html.push(h),()=>{},'','','management',()=>confirmAnswer,n=>'<svg data-icon="'+n+'"></svg>',{createObjectURL:()=>'blob:x',revokeObjectURL(){}},function(parts){blobs.push(parts.join(''));},()=>{},()=>null);
+ return {api,calls,html,blobs,printed,store,last:()=>html.at(-1)||'',confirm:v=>confirmAnswer=v,boot:async()=>{listeners.DOMContentLoaded&&listeners.DOMContentLoaded();await tick();},
   reads:t=>calls.filter(c=>c.p.startsWith('/rest/v1/'+t)&&c.method==='GET').length,rpc:n=>calls.filter(c=>c.p.startsWith('/rest/v1/rpc/'+n))};
 }
 async function open(h){await h.boot();h.api.open('progress');await tick();}
@@ -158,4 +158,45 @@ test('8 · sin campaña activa lo dice; Operario no llega (sin pestaña de Gesti
  assert.match(h.last(),/No hay ninguna campaña activa/);
  const src=fs.readFileSync(path.join(root,'real-counts.js'),'utf8');
  assert.doesNotMatch(src,/bc_import_lines|stock_snapshot/,'la app del operario nunca lee BC');
+});
+
+// ── 0.35.0 · Lista de ajustes para BC (a mano, sin lotes) ──
+test('9 · ajustes: solo líneas que no coinciden, en orden de ubicación; lo que no estaba en BC va aparte; sin lotes',()=>{
+ const a=D.adjustments(D.compute(data()));
+ assert.deepEqual(a.lines.map(r=>r.location_code+'/'+r.product_code+' '+r.adjust),['A04-P02/ART-0412 -60','A04-P03/ART-0500 -1','E01-P02/ART-0331 -24','E01-P02/ART-1503 -1']);
+ assert.deepEqual(a.notInBc.map(r=>r.location_code+'/'+r.product_code+' '+r.adjust),['A04-P02/ART-0900 24']);
+ assert.ok(!a.lines.some(r=>r.product_code==='ART-2000'),'lo que cuadra no sale');
+ assert.ok(!a.lines.some(r=>'lots' in r||'lot' in r),'sin lotes');
+ assert.deepEqual({...a.warnings},{pending:2,part:0,bigNoSecond:3});
+ const r2=D.adjustments(D.compute({...data(),secondLocations:['A04-P02']}));
+ assert.equal(r2.warnings.bigNoSecond,1,'las mandadas a 2º recuento no cuentan como «sin 2º recuento»');
+});
+
+test('10 · pestaña «Ajustes BC»: marcar «introducido» solo en este dispositivo, pendientes/todos, CSV e impresión sin lotes',async()=>{
+ const h=mgmt();await h.boot();h.api.open('progress');await tick();
+ h.api.progressView('adjust');await tick();let t=h.last();
+ assert.match(t,/INVENTA no modifica Business Central/);
+ assert.match(t,/0 de 5 introducidos en BC/);
+ assert.match(t,/2 ubicaciones sin terminar/);assert.match(t,/3 diferencias grandes sin 2º recuento/);assert.match(t,/1 artículo contado que no estaba en BC/);
+ assert.match(t,/<h3>Ajustes \(4\)<\/h3>/);assert.match(t,/<h3>No estaban en BC \(1\)<\/h3>/);
+ assert.match(t,/<b>-60<\/b><small>BC 60 → 0<\/small>/);assert.match(t,/<small>No en BC → 24<\/small>/);
+ assert.doesNotMatch(t,/[Ll]ote/,'sin lotes en pantalla');
+ h.api.adjustToggle('A04-P02|ART-0412|0');await tick();t=h.last();
+ assert.match(t,/1 de 5 introducidos en BC/);assert.doesNotMatch(t,/Refresco ficticio/,'«Pendientes» oculta lo introducido');
+ const saved=JSON.parse(h.store.get('inventa-adjust-done-v1:camp-1:s-1'));assert.deepEqual(Object.keys(saved),['A04-P02|ART-0412|0']);
+ assert.ok(!h.calls.some(c=>c.method!=='GET'&&!/token/.test(c.p)),'marcar no escribe en el servidor');
+ h.api.adjustShow(true);await tick();assert.match(h.last(),/adjust-item--done/);assert.match(h.last(),/Refresco ficticio/);
+ await h.api.adjustDownload();
+ const csv=h.blobs.at(-1);assert.match(csv,/"Ubicación";"Artículo";"Descripción";"Unidad";"BC";"Contado";"Ajuste";"Diferencia";"Recuento";"Introducido en BC"/);
+ assert.match(csv,/"A04-P02";"ART-0412";"Refresco ficticio";"LATA";"60";"0";"-60";"Grande";"1º";"Sí"/);
+ assert.match(csv,/"A04-P02";"ART-0900";"";"";"No en BC";"24";"24";"Grande";"1º";""/);
+ assert.doesNotMatch(csv,/[Ll]ote/);
+ h.api.adjustPrint();const pr=h.printed.at(-1);assert.match(pr,/Ajustes para introducir en BC · Anual ficticia/);assert.match(pr,/<b>-24<\/b>/);assert.doesNotMatch(pr,/[Ll]ote/);
+ h.api.adjustToggle('A04-P02|ART-0412|0');await tick();assert.match(h.last(),/0 de 5 introducidos/,'se puede desmarcar');
+});
+
+test('11 · si un 2º recuento cambia la cantidad, la línea vuelve a pendiente',()=>{
+ const a1=D.adjustments(D.compute(data())),k1=a1.lines.find(r=>r.product_code==='ART-0331').key;
+ const a2=D.adjustments(D.compute({...data(),counts:COUNTS.concat([C('c9','E01-P02','ART-0331',100,'u2',{cycle:2})])}));
+ assert.notEqual(a2.lines.find(r=>r.product_code==='ART-0331').key,k1);
 });

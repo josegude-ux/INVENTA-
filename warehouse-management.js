@@ -564,7 +564,7 @@ function newMutationId(){return crypto.randomUUID();}
    Lee lo que RLS ya permite a Supervisión (importación BC vigente, recuentos, asignaciones, tramos, perfiles),
    calcula en el navegador con INVENTA_DIFF y manda ubicaciones a 2º recuento con preview_segment/assign_segment
    (ciclo 2, una ubicación por tramo; el servidor impide que lo haga quien contó el primero). Sin cambios en Supabase. */
-var progressState={view:'diffs',filter:'big',aisle:'',location:'',selected:{},op:'',cache:null,force:false};
+var progressState={view:'diffs',filter:'big',aisle:'',location:'',selected:{},op:'',cache:null,force:false,adjustAll:false};
 var PROGRESS_TTL=60000;
 function progressInvalidate(){progressState.cache=null;}
 async function progressData(){
@@ -604,8 +604,8 @@ function progressView(d){
  var head='<div class="progress-head"><div><b>'+safe(d.campaign.name)+'</b><div class="vis-help">'+safe((d.noImport?'Sin importación de BC: no se pueden calcular diferencias.':'BC importado '+ftime(d.importedAt))+' · Solo Supervisión y Administración ven las cantidades de BC.')+'</div></div>'
   +'<button type="button" class="vis-icon-button vis-icon-button--outline" aria-label="Actualizar" title="Actualizar" onclick="INVENTA_MGMT.progressRefresh()">'+homeIcon('refresh-cw')+'</button></div>'
   +'<div class="progress-kpis">'+pKpi(t.percent+' %','Avance · '+t.counted+' de '+t.locations,'nav')+pKpi(t.big,'Diferencias grandes','big')+pKpi(t.small,'Diferencias pequeñas','small')+pKpi(t.ok,'Cuadran','ok')+'</div>'
-  +'<div class="progress-tabs">'+pChip('Diferencias',"progressView('diffs')",v==='diffs')+pChip('Por pasillo',"progressView('aisles')",v==='aisles')+pChip('Por persona',"progressView('people')",v==='people')+'</div>';
- var body=v==='aisles'?progressAisles(d):v==='people'?progressPeople(d):progressDiffs(d);
+  +'<div class="progress-tabs">'+pChip('Diferencias',"progressView('diffs')",v==='diffs')+pChip('Por pasillo',"progressView('aisles')",v==='aisles')+pChip('Por persona',"progressView('people')",v==='people')+pChip('Ajustes BC',"progressView('adjust')",v==='adjust')+'</div>';
+ var body=v==='adjust'?progressAdjust(d):v==='aisles'?progressAisles(d):v==='people'?progressPeople(d):progressDiffs(d);
  return mgmtCard('Avance y diferencias',head+body);
 }
 function diffItem(x,selectable,inLocation){
@@ -662,6 +662,56 @@ function progressAisles(d){
 function progressPeople(d){
  var p=d.result.people;
  return p.length?p.map(function(x){return row(x.name,x.articles+(x.articles===1?' artículo':' artículos')+' en '+x.locations+(x.locations===1?' ubicación':' ubicaciones')+' · último '+ftime(x.last));}).join(''):'<div class="vis-empty">Todavía nadie ha contado en esta campaña.</div>';
+}
+/* ── 0.35.0 · Lista de ajustes para BC (se introducen a mano; INVENTA no toca BC) ──
+   El marcado «introducido en BC» se guarda solo en este dispositivo, por campaña y usuario. La clave incluye la
+   cantidad contada: si un 2º recuento la cambia, la línea vuelve a pendiente. */
+function adjustKey(){return 'inventa-adjust-done-v1:'+(progressState.cache&&progressState.cache.campaign.id||'')+':'+(getId()||'');}
+function adjustDone(){try{var x=JSON.parse(localStorage.getItem(adjustKey())||'{}');return x&&typeof x==='object'&&!Array.isArray(x)?x:{};}catch(e){return {};}}
+function adjustSave(m){try{localStorage.setItem(adjustKey(),JSON.stringify(m));return true;}catch(e){notice='No se pudo guardar la marca en este dispositivo.';return false;}}
+function adjustItem(r,done){
+ return '<label class="vis-card progress-item adjust-item'+(done?' adjust-item--done':'')+'"><input type="checkbox" class="progress-check"'+(done?' checked':'')+' aria-label="'+safe('Introducido en BC: '+r.location_code+' '+r.product_code)+'" onchange="INVENTA_MGMT.adjustToggle(\''+safe(r.key)+'\')">'
+  +'<span class="progress-item-copy"><span class="progress-item-top"><strong>'+safe(r.location_code)+'</strong>'+(r.label?pBadge('big',r.label):'')+(r.kind==='big'&&r.cycle!==2&&!r.inSecond?pBadge('small','Sin 2º recuento'):'')+'</span><span class="progress-item-desc">'+safe(r.description||r.product_code)+'</span><small>'+safe(r.product_code+(r.unit?' · '+r.unit:''))+'</small></span>'
+  +'<span class="progress-item-num"><b>'+safe(signed(r.adjust))+'</b><small>'+safe((r.bc===null?'No en BC':'BC '+pfmt(r.bc))+' → '+pfmt(r.counted))+'</small></span></label>';
+}
+function progressAdjust(d){
+ var a=window.INVENTA_DIFF.adjustments(d.result),done=adjustDone(),all=a.lines.concat(a.notInBc);
+ var n=all.filter(function(r){return done[r.key];}).length,show=progressState.adjustAll;
+ var w=a.warnings,warns=[];
+ if(w.pending||w.part)warns.push((w.pending+w.part)+(w.pending+w.part===1?' ubicación sin terminar':' ubicaciones sin terminar')+': sus ajustes pueden cambiar.');
+ if(w.bigNoSecond)warns.push(w.bigNoSecond+(w.bigNoSecond===1?' diferencia grande sin 2º recuento':' diferencias grandes sin 2º recuento')+'.');
+ if(a.notInBc.length)warns.push(a.notInBc.length+(a.notInBc.length===1?' artículo contado que no estaba en BC: hay que crear la línea en BC.':' artículos contados que no estaban en BC: hay que crear la línea en BC.'));
+ function list(rows){var r=rows.filter(function(x){return show||!done[x.key];});return r.length?r.map(function(x){return adjustItem(x,!!done[x.key]);}).join(''):'<div class="vis-empty">'+(rows.length?'Todo introducido.':'No hay líneas.')+'</div>';}
+ return '<p class="vis-help">INVENTA no modifica Business Central: esta lista es para introducir los ajustes a mano. La marca «introducido» se guarda solo en este dispositivo.</p>'
+  +(warns.length?'<div class="vis-notice adjust-warn" role="note"><b>Antes de ajustar</b><ul>'+warns.map(function(t){return '<li>'+safe(t)+'</li>';}).join('')+'</ul></div>':'')
+  +'<div class="progress-head"><div><b>'+safe(n+' de '+all.length+' introducidos en BC')+'</b>'+pBar(all.length,n,0,0,0)+'</div></div>'
+  +'<div class="progress-filters">'+pChip('Pendientes · '+(all.length-n),'adjustShow(false)',!show)+pChip('Todos · '+all.length,'adjustShow(true)',show)+'</div>'
+  +'<div class="progress-filters">'+mgmtButton('Imprimir lista','adjustPrint()')+mgmtButton('Descargar (CSV · Excel)','adjustDownload()')+'</div>'
+  +(all.length?'<h3>Ajustes ('+a.lines.length+')</h3>'+list(a.lines)+(a.notInBc.length?'<h3>No estaban en BC ('+a.notInBc.length+')</h3>'+list(a.notInBc):''):'<div class="vis-empty">No hay ajustes: todo lo contado coincide con BC.</div>');
+}
+function adjustToggle(key){var m=adjustDone();if(m[key])delete m[key];else m[key]=new Date().toISOString();adjustSave(m);return render();}
+function adjustShow(all){progressState.adjustAll=!!all;return render();}
+function adjustRows(){
+ var d=progressState.cache&&progressState.cache.data;if(!d||!d.result)return null;
+ var a=window.INVENTA_DIFF.adjustments(d.result),done=adjustDone();
+ return {campaign:d.campaign,rows:a.lines.concat(a.notInBc).map(function(r){return [r.location_code,r.product_code,r.description,r.unit,r.bc===null?'No en BC':num(r.bc),num(r.counted),num(r.adjust),r.kind==='big'?'Grande':'Pequeña',r.cycle===2?'2º':'1º',done[r.key]?'Sí':''];})};
+}
+var ADJUST_HEAD=['Ubicación','Artículo','Descripción','Unidad','BC','Contado','Ajuste','Diferencia','Recuento','Introducido en BC'];
+function adjustDownload(){
+ var x=adjustRows();if(!x||!isManager())return false;
+ var url=URL.createObjectURL(new Blob([csvSafe([ADJUST_HEAD].concat(x.rows))],{type:'text/csv;charset=utf-8'}));
+ var a=document.createElement('a');a.href=url;a.download='INVENTA_ajustes_BC_'+String(x.campaign.name||'campaña').replace(/[^0-9A-Za-zÀ-ÿ_-]+/g,'_').slice(0,40)+'_'+new Date().toISOString().slice(0,10)+'.csv';
+ document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},10000);
+ notice='Lista de ajustes descargada: '+x.rows.length+(x.rows.length===1?' línea.':' líneas.');return render();
+}
+function adjustPrint(){
+ var x=adjustRows();if(!x||!isManager())return false;
+ var w=window.open('','_blank');
+ if(!w){notice='Permite las ventanas emergentes para imprimir o utiliza Descargar.';return render();}
+ var esc=function(v){return safe(v==null?'':v);};
+ var body=x.rows.map(function(r){return '<tr><td>'+esc(r[0])+'</td><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td class="n">'+esc(r[4])+'</td><td class="n">'+esc(r[5])+'</td><td class="n"><b>'+esc(r[6])+'</b></td><td class="c">'+(r[9]?'✓':'☐')+'</td></tr>';}).join('');
+ w.document.open();w.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>INVENTA · Ajustes para BC</title><style>body{font-family:Arial,sans-serif;margin:20px;color:#203047;font-size:12px}h1{font-size:18px;margin:0 0 4px}table{border-collapse:collapse;width:100%}th,td{padding:6px;border:1px solid #c9d5e2;text-align:left;vertical-align:top}th{background:#edf3f9}td.n{text-align:right;white-space:nowrap}td.c{text-align:center;font-size:16px}tr{break-inside:avoid}small{color:#64748b}</style></head><body><h1>Ajustes para introducir en BC · '+esc(x.campaign.name)+'</h1><p>'+esc(new Date().toLocaleString('es-ES'))+' · '+x.rows.length+' líneas · INVENTA no modifica BC.</p><table><thead><tr><th>Ubicación</th><th>Artículo</th><th>Descripción</th><th>BC</th><th>Contado</th><th>Ajuste</th><th>Hecho</th></tr></thead><tbody>'+body+'</tbody></table><script>window.print()<\/script></body></html>');w.document.close();
+ return true;
 }
 function progressSetView(v){progressState.view=v;progressState.location='';return render();}
 function progressFilter(f){progressState.filter=f;return render();}
@@ -952,7 +1002,7 @@ async function importCSV(){
 }
 function newMovement(){mutate(function(){return api('movements','', 'POST',{campaign_id:required(val('moveCamp'),'campaña abierta'),source_location:required(val('moveSource'),'origen'),destination_location:required(val('moveDestination'),'destino'),product_code:required(val('moveProduct'),'artículo'),lot:val('moveLot'),quantity:qty(val('moveQty')),reason:required(val('moveReason'),'motivo'),actor_id:getId(),client_mutation_id:uuid()});},'Movimiento interno registrado sin escribir en BC.');}
 function updateUser(id){if(!isAdmin())return;if(id===getId()&&(!document.getElementById('enabled_'+id).checked||val('role_'+id)!=='admin')){notice='Para evitar bloquear el único administrador, no puedes quitarte el rol ni desactivar tu propia cuenta desde esta pantalla.';render();return;}mutate(function(){var reason=val('reason_'+id);if(reason.length<5)throw Error('Explica el motivo con al menos cinco caracteres.');return api('profiles','user_id=eq.'+id+'&version=eq.'+permissionVersions[id],'PATCH',{role:val('role_'+id),enabled:document.getElementById('enabled_'+id).checked,permission_reason:reason}).then(function(rows){if(!rows.length)throw Error('El perfil cambió en otro dispositivo. Recarga y revisa los permisos.');});},'Permisos actualizados y registrados.');}
-var apiObject={progressView:progressSetView,progressFilter:progressFilter,progressAisle:progressAisleSet,progressLocation:progressLocation,progressToggle:progressToggle,progressPick:progressPick,progressPerson:progressPerson,progressRefresh:progressRefresh,progressSend:progressSend,progressState:function(){return progressState;},deleteCampaign:deleteCampaign,deletedSummary:deletedSummary,exportCampaignReport:exportCampaignReport,campaignReportRows:campaignReportRows,csvSafe:csvSafe,reLogin:reLogin,clearError:clearError,refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
+var apiObject={adjustToggle:adjustToggle,adjustShow:adjustShow,adjustDownload:adjustDownload,adjustPrint:adjustPrint,progressView:progressSetView,progressFilter:progressFilter,progressAisle:progressAisleSet,progressLocation:progressLocation,progressToggle:progressToggle,progressPick:progressPick,progressPerson:progressPerson,progressRefresh:progressRefresh,progressSend:progressSend,progressState:function(){return progressState;},deleteCampaign:deleteCampaign,deletedSummary:deletedSummary,exportCampaignReport:exportCampaignReport,campaignReportRows:campaignReportRows,csvSafe:csvSafe,reLogin:reLogin,clearError:clearError,refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
 Object.defineProperty(apiObject,'profile',{get:function(){return profile;}});
 window.INVENTA_MGMT=apiObject;
 window.addEventListener('storage',function(e){if(e.key===STORE){session=null;profile=null;renderSerial++;restore().then(function(){if(typeof go==='function')go('home');});}});
