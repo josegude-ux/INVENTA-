@@ -1,8 +1,8 @@
 {
   "app": "VISURA INVENTA",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "estado": "PROGRAMADO",
-  "rama": "lab/100-preparar-inventario-20261201",
+  "rama": "lab/100-incidencias-recuento-20261201",
   "fecha": "2026-12-01",
   "supabase": {
     "proyecto": "oevetnszmfxeukcncwji",

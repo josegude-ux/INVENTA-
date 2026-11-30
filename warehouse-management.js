@@ -671,11 +671,13 @@ async function progressData(){
   fetchAll('counts','select=id,location_code,product_code,quantity,actor_id,cycle,previous_id,created_at&'+q+'&order=created_at'),
   fetchAll('assignments','select=location_code&'+q+'&active=eq.true&order=location_code'),
   api('segments','select=id&'+q+'&cycle=eq.2&status=eq.active&limit=1000'),
-  api('profiles','select=user_id,display_name,role,enabled&enabled=eq.true&order=display_name&limit=500')]);
- var ids=(r[3]||[]).map(function(x){return x.id;}),second=[];
+  api('profiles','select=user_id,display_name,role,enabled&enabled=eq.true&order=display_name&limit=500'),
+  api('incidents','select=location_code&'+q+'&status=neq.resolved&limit=1000').catch(function(){return [];})]);
+ var ids=(r[3]||[]).map(function(x){return x.id;}),second=[],incLocs={};(r[5]||[]).forEach(function(x){if(x.location_code)incLocs[x.location_code]=(incLocs[x.location_code]||0)+1;});
  if(ids.length)second=(await fetchAll('segment_locations','select=location_code&segment_id=in.('+ids.map(encodeURIComponent).join(',')+')')).map(function(x){return x.location_code;});
  var result=window.INVENTA_DIFF.compute({bcLines:r[0],counts:r[1],assignments:r[2],secondLocations:second,profiles:r[4]});
- var data={campaign:camp,result:result,profiles:r[4],importedAt:cur[0]&&cur[0].updated_at,noImport:!imp};
+ var data={campaign:camp,result:result,profiles:r[4],importedAt:cur[0]&&cur[0].updated_at,noImport:!imp,incidents:incLocs};
+ result.locations.forEach(function(l){l.incidents=incLocs[l.code]||0;});result.diffs.forEach(function(x){x.incidents=incLocs[x.location_code]||0;});
  progressState.cache={campaign:camp,at:Date.now(),data:data};
  return data;
 }
@@ -700,7 +702,7 @@ function progressView(d){
  return mgmtCard('Avance y diferencias',head+body);
 }
 function diffItem(x,selectable,inLocation){
- var key=x.location_code,sel=!inLocation&&!!progressState.selected[key],extra=(x.label?pBadge('big',x.label):'')+(x.inSecond?pBadge('nav','En 2º recuento'):'');
+ var key=x.location_code,sel=!inLocation&&!!progressState.selected[key],extra=(x.label?pBadge('big',x.label):'')+(x.inSecond?pBadge('nav','En 2º recuento'):'')+(x.incidents?pBadge('small','Incidencia abierta'):'');
  var box=selectable&&!x.inSecond?'<input type="checkbox" class="progress-check" aria-label="'+safe('Elegir '+x.location_code+' para 2º recuento')+'"'+(sel?' checked':'')+' onchange="INVENTA_MGMT.progressToggle(\''+safe(key)+'\')">':'';
  return '<label class="vis-card progress-item progress-item--'+x.kind+(sel?' progress-item--sel':'')+'">'+box
   +'<span class="progress-item-copy">'+(inLocation?(x.label?'<span class="progress-item-top">'+pBadge('big',x.label)+'</span>':''):'<span class="progress-item-top"><strong>'+safe(x.location_code)+'</strong>'+extra+'</span>')+'<span class="progress-item-desc">'+safe(x.description||x.product_code)+'</span><small>'+safe(x.product_code+(x.unit?' · '+x.unit:'')+(x.actor?' · '+x.actor:'')+(x.cycle===2?' · 2º recuento':''))+'</small></span>'
@@ -735,7 +737,7 @@ function progressAisles(d){
   else{
    var sel=progressSelected().filter(function(k){return k===l.code;});
    return mgmtButton('← Volver a '+(l.aisle==='OTROS'?'otras ubicaciones':'pasillo '+l.aisle),"progressLocation('')")
-    +'<div class="progress-loc"><h3>'+safe(l.code)+'</h3>'+pBadge(l.state==='ok'?'ok':l.state==='part'?'nav':'pend',STATE_TXT[l.state])+(l.worst?pBadge(l.worst):'')+(l.inSecond?pBadge('nav','En 2º recuento'):'')+'</div>'
+    +'<div class="progress-loc"><h3>'+safe(l.code)+'</h3>'+pBadge(l.state==='ok'?'ok':l.state==='part'?'nav':'pend',STATE_TXT[l.state])+(l.worst?pBadge(l.worst):'')+(l.inSecond?pBadge('nav','En 2º recuento'):'')+(l.incidents?pBadge('small',l.incidents===1?'1 incidencia abierta':l.incidents+' incidencias abiertas'):'')+'</div>'
     +(l.lines.length?l.lines.map(function(x){return x.kind==='pend'?'<div class="vis-card progress-item progress-item--pend"><span class="progress-item-copy"><strong>'+safe(x.description||x.product_code)+'</strong><small>'+safe(x.product_code+' · BC '+pfmt(x.bc)+' · sin contar')+'</small></span></div>':diffItem(Object.assign({location_code:l.code,aisle:l.aisle,inSecond:l.inSecond},x),false,true);}).join(''):'<div class="vis-empty">Sin artículos en BC ni recuentos.</div>')
     +(l.inSecond||l.state==='pend'?'':'<button type="button" class="vis-button-secondary" onclick="INVENTA_MGMT.progressPick(\''+safe(l.code)+'\')">'+safe(progressState.selected[l.code]?'Quitar de la selección para 2º recuento':'Elegir para 2º recuento')+'</button>')
     +progressSendCard(d,progressSelected());
@@ -744,7 +746,7 @@ function progressAisles(d){
  if(progressState.aisle){
   var locs=r.locations.filter(function(x){return x.aisle===progressState.aisle;}),done=locs.filter(function(x){return x.state==='ok';}).length;
   return mgmtButton('← Volver a los pasillos',"progressAisle('')")+'<h3>'+safe((progressState.aisle==='OTROS'?'Otras ubicaciones':'Pasillo '+progressState.aisle)+' · '+done+' de '+locs.length+' contadas')+'</h3>'
-   +locs.map(function(l){return '<button type="button" class="vis-list-item" onclick="INVENTA_MGMT.progressLocation(\''+safe(l.code)+'\')"><span class="vis-list-icon">'+homeIcon(l.state==='ok'?'circle-check':'map-pin')+'</span><span class="vis-list-copy"><strong>'+safe(l.code)+'</strong><small>'+pBadge(l.state==='ok'?'ok':l.state==='part'?'nav':'pend',STATE_TXT[l.state])+(l.worst&&l.worst!=='ok'?' '+pBadge(l.worst):'')+(l.inSecond?' '+pBadge('nav','En 2º recuento'):'')+'</small></span><span class="vis-list-chevron">'+homeIcon('chevron-right')+'</span></button>';}).join('');
+   +locs.map(function(l){return '<button type="button" class="vis-list-item" onclick="INVENTA_MGMT.progressLocation(\''+safe(l.code)+'\')"><span class="vis-list-icon">'+homeIcon(l.state==='ok'?'circle-check':'map-pin')+'</span><span class="vis-list-copy"><strong>'+safe(l.code)+'</strong><small>'+pBadge(l.state==='ok'?'ok':l.state==='part'?'nav':'pend',STATE_TXT[l.state])+(l.worst&&l.worst!=='ok'?' '+pBadge(l.worst):'')+(l.inSecond?' '+pBadge('nav','En 2º recuento'):'')+(l.incidents?' '+pBadge('small',l.incidents===1?'1 incidencia':l.incidents+' incidencias'):'')+'</small></span><span class="vis-list-chevron">'+homeIcon('chevron-right')+'</span></button>';}).join('');
  }
  return '<div class="progress-legend">'+pBadge('ok','Cuadra')+pBadge('small','Pequeña')+pBadge('big','Grande')+pBadge('nav','En curso')+'</div>'
   +r.aisles.map(function(a){var note=a.big?pBadge('big',a.big+(a.big===1?' grande':' grandes')):a.small?pBadge('small',a.small+(a.small===1?' pequeña':' pequeñas')):a.counted||a.part?pBadge('ok','Cuadra'):pBadge('pend','Sin empezar');

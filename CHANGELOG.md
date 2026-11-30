@@ -1,5 +1,21 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.37.0 · 2026-12-01 · PROGRAMADO (rama lab/100-incidencias-recuento-20261201, línea 100)
+
+- **Avisar de una incidencia desde el recuento** (maqueta A aprobada, con la lista «Mis avisos» de la B).
+  - **Dónde:** en la ficha de la ubicación y en el recuento de cada artículo; desde el recuento, el aviso lleva ese artículo.
+  - **Hoja rápida:** se abre desde abajo con 6 motivos: ubicación inaccesible, producto dañado, código ilegible, artículos mezclados, no encuentro el artículo y otro motivo (este exige nota). Se puede indicar el artículo o «toda la ubicación» y añadir una nota.
+  - **Envío:** cada aviso se guarda con la categoría que acepta el servidor (`location`, `other`, `barcode`, `difference`, `missing`), a nombre de quien avisa.
+- **Funciona sin conexión y sin duplicados:**
+  - Los avisos van a una cola propia en el móvil y se envían al sincronizar, después de los recuentos.
+  - La tabla no tiene clave antiduplicados. Por eso, antes de reenviar un aviso que ya se intentó, la app busca uno propio idéntico creado desde que se puso en cola; si lo encuentra, no lo duplica.
+  - Si el servidor lo rechaza de forma definitiva, el aviso sale de la cola y se informa con un mensaje que ya no se pierde al recargar.
+  - El relevo no se hace mientras queden avisos sin enviar.
+- **«Mis avisos en [ubicación]»:** muestra los avisos enviados y los que siguen pendientes en el móvil, con su estado (Pendiente de enviar, Abierta, En revisión, Resuelta) y la respuesta de Supervisión. La tarjeta de la ubicación indica «N avisos abiertos».
+- **Avance y diferencias:** las ubicaciones con incidencias abiertas aparecen marcadas (solo lectura).
+- **Sin cambios en Supabase:** comprobada solo la estructura. El operario ya podía dar de alta incidencias a su nombre y ver las suyas, y Supervisión verlas y resolverlas todas.
+- **Pruebas:** nueva `tests/incidencias-recuento.test.cjs` (8). Interfaz 349/349.
+
 ## 0.36.0 · 2026-12-01 · PROGRAMADO (rama lab/100-preparar-inventario-20261201, línea 100)
 
 - **Gestión → «Preparar inventario»**, solo para Administración (maqueta B aprobada, todo en una pantalla). En cuatro secciones: Campaña (nombre y tipo), Qué contar (pasillos, con cuántas ubicaciones habilitadas tiene cada uno), Quién cuenta (personas y parejas opcionales) y el **reparto** calculado. Un único botón «Abrir inventario y asignar N tramos» crea la campaña en borrador, la abre y asigna los tramos con `preview_segment`/`assign_segment`, comprobando que el servidor calcula las mismas ubicaciones.
