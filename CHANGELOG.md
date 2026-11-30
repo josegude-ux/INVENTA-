@@ -1,5 +1,17 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.35.0 · 2026-11-30 · PROGRAMADO (rama lab/100-lista-ajustes-20261130, línea 100)
+
+- **Gestión → Avance y diferencias → «Ajustes BC»:** lista para introducir los ajustes **a mano** en Business Central. INVENTA no modifica BC.
+  - **Qué incluye:** solo las líneas contadas cuya cantidad no coincide con BC, en orden de ubicación, con BC → contado y el **ajuste** que hay que introducir (por ejemplo, −24). Los artículos que no estaban en BC van en un grupo aparte, porque en BC hay que crear la línea.
+  - **Avisos:** ubicaciones sin terminar, diferencias grandes sin 2º recuento y artículos que no estaban en BC.
+  - **Marca «Introducido en BC»:** se guarda solo en este dispositivo, por campaña y usuario, y no se escribe nada en el servidor. Hay contador «N de M introducidos» y filtros Pendientes / Todos. Si un 2º recuento cambia la cantidad, la línea vuelve a pendiente.
+  - **Imprimir:** tabla con casilla «Hecho».
+  - **Descargar (CSV · Excel).**
+- **Sin lotes:** INVENTA no gestiona lotes. Varias líneas de BC del mismo artículo y ubicación se suman en una sola cantidad, y la lista no muestra lotes.
+- Sin cambios en Supabase.
+- Pruebas: 3 nuevas en `tests/avance-diferencias.test.cjs`, que comprueban también que no aparece «lote» ni en pantalla, ni en el CSV, ni en la impresión. Interfaz 322/322.
+
 ## 0.34.0 · 2026-11-30 · PROGRAMADO (rama lab/100-avance-diferencias-20261130, línea 100)
 
 - **Gestión → «Avance y diferencias»**, pestaña nueva solo para Supervisión y Administración, según las maquetas aprobadas: la lista de diferencias como vista principal y el avance por pasillo como pestaña.

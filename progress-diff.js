@@ -41,7 +41,7 @@ function compute(data,opts){
  (data.bcLines||[]).forEach(function(l){
   var loc=l.location_code,p=l.product_code;if(!loc||!p)return;
   bcBy[loc]=bcBy[loc]||{};
-  bcBy[loc][p]=round3((bcBy[loc][p]||0)+Number(l.quantity||0)); // varios lotes del mismo artículo se suman
+  bcBy[loc][p]=round3((bcBy[loc][p]||0)+Number(l.quantity||0)); // INVENTA no gestiona lotes: varias líneas de BC del mismo artículo y ubicación se suman
   if(!desc[p])desc[p]={description:l.description||'',unit:l.unit||''};
  });
  var cur=currentCounts(data.counts),countBy={};
@@ -82,5 +82,20 @@ function compute(data,opts){
  var peopleList=Object.keys(people).map(function(id){var p=people[id];return {id:p.id,name:p.name,articles:p.articles,locations:Object.keys(p.locs).length,last:p.last};}).sort(function(a,b){return b.articles-a.articles||natural(a.name,b.name);});
  return {totals:totals,aisles:aisles,locations:locations,diffs:diffs,people:peopleList,options:opts};
 }
-return {compute:compute,classify:classify,currentCounts:currentCounts,aisleOf:aisleOf,DEFAULTS:DEFAULTS};
+/* 0.35.0 · Lista de ajustes para introducir a mano en BC: solo líneas contadas cuya cantidad no coincide,
+   en orden de ubicación; las que no estaban en BC van aparte (en BC hay que crear la línea). Sin lotes. */
+function adjustments(result){
+ var lines=[],notInBc=[];
+ result.locations.forEach(function(l){l.lines.forEach(function(x){
+  if(x.counted===null||x.diff===null||x.diff===0)return;
+  var row={location_code:l.code,aisle:l.aisle,product_code:x.product_code,description:x.description,unit:x.unit,bc:x.bc,counted:x.counted,adjust:x.diff,kind:x.kind,label:x.label,cycle:x.cycle,actor:x.actor,inSecond:l.inSecond};
+  row.key=row.location_code+'|'+row.product_code+'|'+row.counted;
+  (x.bc===null?notInBc:lines).push(row);
+ });});
+ var warn={pending:0,part:0,bigNoSecond:0};
+ result.locations.forEach(function(l){if(l.state==='pend')warn.pending++;else if(l.state==='part')warn.part++;});
+ lines.concat(notInBc).forEach(function(r){if(r.kind==='big'&&r.cycle!==2&&!r.inSecond)warn.bigNoSecond++;});
+ return {lines:lines,notInBc:notInBc,warnings:warn};
+}
+return {adjustments:adjustments,compute:compute,classify:classify,currentCounts:currentCounts,aisleOf:aisleOf,DEFAULTS:DEFAULTS};
 });
