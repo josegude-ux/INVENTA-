@@ -9,18 +9,20 @@ const ASSIGN=['K00-P03','K00-P01','K00-P02'].map((c,i)=>({id:'as-'+c,campaign_id
 
 function fixture(opts={}){
  const memory=new Map(),calls=[],posts=[],html=[];let loggedOut=0;let failPosts=!!opts.failPosts;
- const els=new Map([['realSyncStatus',{textContent:'',dataset:{}}],['realDiagStatus',{textContent:''}],['realAssignment',{value:''}]]);
- const values={realProduct:'ART-1',realLot:'',realQty:'4'};
+ const els=new Map([['realSyncStatus',{textContent:'',dataset:{}}],['realDiagStatus',{textContent:''}]]);
+ const values={realQty:'4'};
  const management={profile:{display_name:'Operario Uno'},getUserId:()=>'op-1',isAuthenticated:()=>true,refreshProfile:async()=>{},
   logout:async()=>{loggedOut++;},
   realApi:async(table,params,method,body)=>{calls.push({table,params,method});
    if(method==='POST'){posts.push({table,body});if(failPosts){const e=Error('Sin conexión');e.status=0;throw e;}return [body];}
-   if(table==='assignments')return ASSIGN;if(table==='rpc/my_segments'){if(opts.noRpc)throw Error('function inventa.my_segments() does not exist');return opts.segments||[PAIR];}return [];}};
+   if(table==='assignments')return ASSIGN;if(table==='rpc/location_articles')return {cycle:1,source:'bc_current',articles:[{product_code:'ART-1',description:'Artículo ficticio',unit:'UD'}]};if(table==='rpc/my_segments'){if(opts.noRpc)throw Error('function inventa.my_segments() does not exist');return opts.segments||[PAIR];}return [];}};
  const w={INVENTA_MGMT:management,navigator:{},addEventListener(){}};
  vm.runInNewContext(src,{window:w,document:{getElementById:id=>{if(els.has(id))return els.get(id);if(id in values)return {value:values[id]};return null;}},
   localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)},crypto:{randomUUID:()=>'mut-'+(calls.length)},
   place:h=>html.push(h),go(){},homeIcon:n=>'<svg data-icon="'+n+'"></svg>'});
- return {api:w.INVENTA_REAL,calls,posts,html,els,memory,last:()=>html.at(-1)||'',loggedOut:()=>loggedOut,setFail:v=>failPosts=v};
+ const count=async()=>{await f0.api.pick(CAMP,'K00-P02');await new Promise(r=>setImmediate(r));f0.api.choose(0);f0.api.addLoose();await f0.api.save();};
+ const f0={api:w.INVENTA_REAL};
+ return {count,api:w.INVENTA_REAL,calls,posts,html,els,memory,last:()=>html.at(-1)||'',loggedOut:()=>loggedOut,setFail:v=>failPosts=v};
 }
 
 test('«Mi tramo» en pareja: tarjeta, nombres, avance y lectura sin POST',async()=>{
@@ -37,18 +39,18 @@ test('«Mi tramo» en pareja: tarjeta, nombres, avance y lectura sin POST',async
  assert.equal(f.posts.length,0);
 });
 
-test('las ubicaciones salen en orden de recorrido y se preselecciona la siguiente pendiente',async()=>{
+test('las ubicaciones salen en orden de recorrido y el tramo lleva a la siguiente pendiente',async()=>{
  const f=fixture();await f.api.open();
- const h=f.last();
- assert.ok(h.indexOf('>K00-P01 ·')<h.indexOf('>K00-P02 ·')&&h.indexOf('>K00-P02 ·')<h.indexOf('>K00-P03 ·'),'orden K00-P01, P02, P03');
- assert.equal(f.els.get('realAssignment').value,'as-K00-P02');
+ assert.match(f.last(),/Ir a la siguiente: K00-P02/);
+ f.api.aisle('K');const h=f.last();
+ assert.ok(h.indexOf('>K00-P01<')<h.indexOf('>K00-P02<')&&h.indexOf('>K00-P02<')<h.indexOf('>K00-P03<'),'orden K00-P01, P02, P03');
  f.api.pick(CAMP,'K00-P03');
- assert.equal(f.els.get('realAssignment').value,'as-K00-P03');
+ assert.equal(f.api.view(),'location');assert.match(f.last(),/K00-P03/);
 });
 
 test('el apunte no envía pareja: la fija el servidor desde el tramo',async()=>{
  const f=fixture();await f.api.open();
- await f.api.save();
+ await f.count();
  const p=f.posts.find(x=>x.table==='counts');
  assert.ok(p,'se envía el recuento');
  assert.equal(p.body.actor_id,'op-1');
@@ -65,7 +67,7 @@ test('relevo: con todo enviado cierra la sesión para que entre la pareja',async
 test('relevo: con apuntes sin confirmar no cierra la sesión ni pierde datos',async()=>{
  const f=fixture();await f.api.open();
  f.setFail(true);
- await f.api.save();
+ await f.count();
  const queued=JSON.parse(f.memory.get('inventa-count-outbox-v1:op-1')||'[]');
  assert.equal(queued.length,1,'el apunte queda en la cola del móvil');
  assert.equal(await f.api.handover(),false);
@@ -90,7 +92,7 @@ test('segundo recuento: se indica que es ciego',async()=>{
 test('sin la función de tramos en el servidor, la pantalla sigue como recuento individual',async()=>{
  const f=fixture({noRpc:true});await f.api.open();
  const h=f.last();
- assert.match(h,/Registrar recuento/);
+ assert.match(h,/Selecciona el pasillo que vas a contar/);
  assert.match(h,/CUENTA REAL · RECUENTO INDIVIDUAL/);
  assert.doesNotMatch(h,/Mi tramo ·/);
 });

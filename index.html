@@ -244,7 +244,8 @@ main:has(.consult-view,.rest-view){padding-top:var(--space);}
 .management-row:first-child{border-top:0;padding-top:0;}
 .segment-progress{width:100%;height:8px;accent-color:var(--color-primary);}
 .segment-row--released{opacity:.72;}
-.real-tramo-next{display:flex;flex-wrap:wrap;gap:8px;}.real-tramo-next .vis-button-secondary{flex:0 0 auto;width:auto;min-width:96px;padding-inline:14px;}
+.real-tramo-next{display:flex;flex-wrap:wrap;gap:8px;}
+/* 0.32.7 · Recuento con el recorrido de la consulta */.real-counts-view .vis-list-item{cursor:pointer;}.real-done .vis-list-icon{background:color-mix(in srgb,var(--color-success) 14%,transparent);color:var(--color-success);}.real-state{font-weight:700;}.real-state--ok{color:var(--color-success);}.real-state--pend{color:var(--color-warning);}.real-other .vis-list-icon{background:transparent;border:1px dashed var(--color-border-subtle);color:var(--color-primary);}.real-location-card h2{display:flex;align-items:center;gap:8px;font-size:1.6rem;margin:0;}.real-location-card .vis-chip{justify-self:start;}.real-count-article{box-shadow:none;}.real-total-card{background:var(--color-primary);color:var(--color-on-primary,#fff);border-radius:var(--radius-card);padding:16px 18px;display:grid;gap:2px;}.real-total-card small{opacity:.85;}.real-total-card p{margin:0;font-size:1.1rem;font-weight:800;}.real-total-card p b{font-size:2.8rem;line-height:1.1;margin-right:6px;}.real-notes h3,.real-calc h3{margin:0 0 6px;display:flex;align-items:center;gap:8px;font-size:1rem;}.real-note{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--color-divider,#dce4ec);}.real-note-text{flex:1;min-width:0;color:var(--color-muted);}.real-note strong{font-size:1.15rem;}.real-calc-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}.real-calc-grid .vis-control{text-align:center;font-weight:800;font-size:1.1rem;padding-inline:4px;}.real-calc-grid label{font-size:.75rem;}.real-calc{display:grid;gap:10px;}.real-loose{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;}.real-loose .vis-button-secondary{width:auto;padding-inline:18px;}.real-sync-mini{margin:0;}#foot .real-counts-save[aria-disabled="true"]{opacity:.55;}#foot .real-counts-save{display:flex;align-items:center;justify-content:center;gap:8px;}.real-tramo-next .vis-button-secondary{flex:0 0 auto;width:auto;min-width:96px;padding-inline:14px;}
 .management-between{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-xs);flex-wrap:wrap;min-width:0;}
 .management-between>div{min-width:0;overflow-wrap:anywhere;}
 .management-right{text-align:right;}
@@ -418,11 +419,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     </div>
   </div>
 </div>
-<script src="./warehouse-management.js?v=0.32.6"></script>
+<script src="./warehouse-management.js?v=0.32.7"></script>
 <script src="./xlsx-normalize.js?v=0.31.1"></script>
 <script src="./bc-excel-import.js?v=0.31.2"></script>
 <script src="./fixed-positions-import.js?v=0.31.1"></script>
-<script src="./real-counts.js?v=0.32.6"></script>
+<script src="./real-counts.js?v=0.32.7"></script>
 <script src="./consultation-core.js?v=0.30.5"></script>
 <script src="./consultation-ui.js?v=0.30.11"></script>
 <script>
@@ -436,7 +437,7 @@ const TEST={
  'L00-P02':[{id:'PRD0008812',name:'GALLETAS SURTIDAS',theoretical:36}],
  'M00-P01':[{id:'PRD0004012',name:'LECHE ENTERA 1 L',theoretical:48}]};
 const AISLES={'Operario 1':['K','L'],'Operario 2':['K','M']};
-const APP_VERSION='0.32.6';
+const APP_VERSION='0.32.7';
 const KEY='inventa-demo-operario-v015';
 // Conserva asociaciones de códigos entre versiones y recuentos de prueba.
 const DRAFT_KEY='inventa-demo-draft-v020:';
@@ -826,12 +827,12 @@ function stopScanner(){
  if(reader){try{if(reader.isScanning)reader.stop().then(()=>reader.clear()).catch(()=>{});else reader.clear();}catch(e){}}
 }
 function openScanner(mode){
- if(!['location','verify','article','consult'].includes(mode))return;
+ if(!['location','verify','article','consult','real'].includes(mode))return;
  if(mode==='consult'&&(!consultUser||consultBlocked()))return;
  // No custom permission screen. The button triggers the camera operation.
  stopScanner();scanMode=mode;scanBusy=false;scanUnknownCode='';
  $('scanOverlay').hidden=false;$('scanUnknown').hidden=true;
- $('scanTitle').textContent=mode==='location'?'Escanear ubicación':mode==='verify'?'Verificar ubicación':mode==='consult'?'Escanear para consultar':'Escanear artículo';
+ $('scanTitle').textContent=mode==='location'?'Escanear ubicación':mode==='verify'?'Verificar ubicación':mode==='consult'?'Escanear para consultar':mode==='real'?'Escanear ubicación':'Escanear artículo';
  $('scanManual').value='';$('scanReader').innerHTML='';
  updateScanStatus('Abriendo cámara tras pulsar Escanear…');
  startScanner(scanActive);
@@ -866,6 +867,7 @@ function handleScanned(raw){
  if(scanBusy)return;
  scanBusy=true;
  const mode=scanMode;
+ if(mode==='real'){stopScanner();if(!window.INVENTA_REAL.scanned(raw))scanBusy=false;return;}
  if(mode==='consult'){
   const match=window.INVENTA_CONSULT_UI.lookup(code);
   const fallback=!isManager()?codeForArticle(code):null;

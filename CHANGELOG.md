@@ -1,5 +1,15 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.32.7 · 2026-11-30 · PROGRAMADO (rama lab/100-recuento-consulta-20261130, línea 100)
+
+- **Mis recuentos sigue el mismo recorrido y estilo que la consulta:** pasillos → ubicaciones del pasillo → ficha de la ubicación con sus artículos como tarjetas → recuento del artículo. Cada nivel indica qué está contado y qué está pendiente, y tiene «Volver». «Mi tramo» lleva a la siguiente ubicación pendiente.
+- **Sin lote:** desaparece el campo y el lote no se muestra. Los recuentos nuevos se guardan sin lote; una corrección conserva el lote del original, porque el servidor lo exige.
+- **Calculadora de palés por apuntes:** con palés × cajas/base × alturas × uds/caja, «+ Añadir» crea un apunte (los datos del palé se conservan para el siguiente). Las sueltas se añaden aparte (0 es válido). Cada apunte se puede quitar. El total grande y el botón fijo «Guardar N UNIDAD» muestran lo que se guarda: un único recuento con todos los apuntes en `entries`.
+- Al contar un artículo que ya contaste, se pide el motivo y se guarda como corrección del original.
+- «Escanear ubicación» con la cámara (modo `real` del escáner) y buscador con Intro abren la ficha. Solo se abren ubicaciones asignadas.
+- Sin cambios en Supabase. Sigue sin pedir existencias de BC.
+- Pruebas: nueva `tests/recuento-consulta.test.cjs` (11); se adaptan `mi-tramo` y `mejoras-0324`; se retira `referencias-ubicacion` (la sustituye la nueva). Interfaz 286/286. `inventa08-architecture-v1.test.mjs` ya fallaba antes de este cambio (igual en main).
+
 ## Sin cambio de versión · 2026-11-21 · guion de homologación de «Mi tramo» R2 (rama lab/100-homologacion-mi-tramo-20261118, línea 100)
 
 - El guion apunta a la versión publicada 0.32.3 y a la migración aplicada `supabase/visura-unificado/20261118221403_inventa_tramos.sql`.
