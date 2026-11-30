@@ -78,7 +78,7 @@ test('5 · si el servidor lo rechaza, se avisa y no se da por borrada',async()=>
 });
 
 test('6 · la migración cumple CP000-045 (comprobación de texto)',()=>{
- const sql=fs.readFileSync(path.join(root,'supabase/visura-unificado-pendiente/20261130180000_inventa_borrar_campana.sql'),'utf8');
+ const sql=fs.readFileSync(path.join(root,'supabase/visura-unificado/20261130171303_inventa_borrar_campana.sql'),'utf8');
  assert.match(sql,/security definer\s+set search_path = ''/);
  assert.match(sql,/inventa_internal\.is_admin\(\)/);assert.doesNotMatch(sql,/inventa\.is_admin\(/);
  assert.match(sql,/revoke execute on function inventa\.delete_campaign\(uuid, text\) from public, anon;/);

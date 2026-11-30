@@ -13,7 +13,7 @@ for m in 20261118004914_visura_acceso_comun 20261118005010_inventa_estructura_un
          20261130102022_inventa_referencias_ubicacion 20261130134651_inventa_referencias_bc_actual; do
  mig "$ROOT/supabase/visura-unificado/$m.sql"
 done
-mig "$ROOT/supabase/visura-unificado-pendiente/20261130180000_inventa_borrar_campana.sql"
+mig "$ROOT/supabase/visura-unificado/20261130171303_inventa_borrar_campana.sql"
 run "$ROOT/tests/tramos-lab/010_fixtures.sql"
 run "$LAB/010_borrar_campana_tests.sql" 2>&1 | grep -E 'OK:|FALLO|ERROR|BORRAR|▶'
 bash "$LAB/020_reversion.sh"
