@@ -1,6 +1,7 @@
 /* INVENTA: authenticated counts, individual or in pair («Mi tramo»). Demo data never enters this queue.
    Pair rule: one phone, one count. The author of each entry is whoever has the session open;
    the server fills in the partner from the active tramo. Relevo = send pending, the other person signs in.
+   0.32.9 · «Los pendientes no están (0)», states Contada / En curso / Pendiente and jump to the next pending location.
    0.32.8 · «Otro artículo» searches the catalogue; permanent server rejections are set aside; pallet data remembered per article.
    0.32.7 · Same route and look as the consultation: pasillo → ubicación → artículo → recuento.
    No lot field, no BC stock, pallet calculator by notes («apuntes») with a running total. */
@@ -12,6 +13,8 @@ var articles=null,articleSerial=0;
 var view='aisles',aisleSel='',current='',article=null,notes=[],calc=['','','',''],loose='';
 /* 0.32.8 · «Otro artículo»: búsqueda en el catálogo (solo lectura). */
 var search={q:'',loading:false,error:'',list:[]},searchSerial=0,searchTimer=null;
+/* 0.32.9 · Artículos ya leídos de cada ubicación (por asignación) y aviso de ubicación completa. */
+var known={},notice='';
 function m(){return root.INVENTA_MGMT;}
 function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function js(x){return esc(JSON.stringify(String(x==null?'':x)));}
@@ -92,6 +95,15 @@ function locationCounted(a){
  var seg=false;segments.forEach(function(s){if(s.campaign_id===a.campaign_id)(s.locations||[]).forEach(function(l){if(l.code===a.location_code&&l.counted)seg=true;});});
  return seg||counts.some(function(c){return c.campaign_id===a.campaign_id&&c.location_code===a.location_code;})||queuedFor(a).length>0;
 }
+/* 0.32.9 · Estado real: «Contada» solo con todos sus artículos contados; «En curso» si faltan algunos.
+   Sin la lista de artículos leída en este móvil se usa lo que dice el servidor (algún recuento = contada). */
+function locationState(a){
+ var list=known[a.id];
+ if(Array.isArray(list)&&list.length){var n=list.filter(function(p){return articleCounted(a,p);}).length;return n===list.length?'ok':n?'part':'pend';}
+ return locationCounted(a)?'ok':'pend';
+}
+var STATE={ok:'Contada',part:'En curso',pend:'Pendiente'};
+function isDone(a){return locationState(a)==='ok';}
 function byId(id){return assignments.find(function(x){return x.id===id;});}
 function currentAssignment(){return byId(current);}
 function tramoCard(s){
@@ -130,17 +142,17 @@ function aislesHtml(){
  if(!list.length)return html+'<div class="vis-empty">No tienes ubicaciones asignadas en una campaña activa. Pide a Supervisión que te asigne un tramo.</div>';
  html+='<p class="vis-help">Selecciona el pasillo que vas a contar.</p>';
  return html+groups.map(function(g){
-  var done=g.items.filter(locationCounted).length,other=g.key==='OTROS';
+  var done=g.items.filter(isDone).length,other=g.key==='OTROS';
   return item('INVENTA_REAL.aisle('+js(g.key)+')',other?icon('plus'):esc(g.key),other?'Otras ubicaciones':'Pasillo '+esc(g.key),esc(g.items.length+(g.items.length===1?' ubicación':' ubicaciones')+' · '+done+(done===1?' contada':' contadas')),done===g.items.length?'real-done':'');
  }).join('');
 }
 /* ── Pantalla 2 · ubicaciones del pasillo ── */
 function locationsHtml(){
- var list=sortedAssignments().filter(function(a){return aisleOf(a.location_code)===aisleSel;}),done=list.filter(locationCounted).length;
+ var list=sortedAssignments().filter(function(a){return aisleOf(a.location_code)===aisleSel;}),done=list.filter(isDone).length;
  return searchBox()+backButton('Volver a los pasillos')
   +'<h2>'+esc((aisleSel==='OTROS'?'Otras ubicaciones':'Pasillo '+aisleSel)+' · '+done+' de '+list.length+' contadas')+'</h2>'
-  +(list.map(function(a){var ok=locationCounted(a);
-   return item('INVENTA_REAL.location('+js(a.id)+')',icon(ok?'circle-check':'map-pin',24),esc(a.location_code),'<span class="real-state real-state--'+(ok?'ok':'pend')+'">'+(ok?'Contada':'Pendiente')+'</span> · '+esc(a.campaigns&&a.campaigns.name||''),ok?'real-done':'');
+  +(list.map(function(a){var st=locationState(a);
+   return item('INVENTA_REAL.location('+js(a.id)+')',icon(st==='ok'?'circle-check':'map-pin',24),esc(a.location_code),'<span class="real-state real-state--'+st+'">'+STATE[st]+'</span> · '+esc(a.campaigns&&a.campaigns.name||''),st==='ok'?'real-done':st==='part'?'real-part':'');
   }).join('')||'<div class="vis-empty">No hay ubicaciones asignadas en este pasillo.</div>');
 }
 /* ── Pantalla 3 · ficha de la ubicación con sus artículos (sin existencias) ── */
@@ -163,17 +175,19 @@ function articlesHtml(){
   var ok=articleCounted(a,p),q=ok?articleQty(a,p.product_code):null;
   return item('INVENTA_REAL.choose('+i+')',icon(ok?'circle-check':'package',24),esc(p.description||p.product_code),esc(p.product_code)+(p.unit?' · '+esc(p.unit):'')+' · <span class="real-state real-state--'+(ok?'ok':'pend')+'">'+(ok?'Contado'+(q!=null?': '+esc(fmt(Number(q)))+(p.unit?' '+esc(p.unit):''):''):'Pendiente')+'</span>',ok?'real-done':'');
  }).join('');
- return out+item('INVENTA_REAL.other()',icon('plus',24),'Otro artículo','Escribe el código de un artículo que no aparece aquí','real-other');
+ return out+item('INVENTA_REAL.other()',icon('plus',24),'Otro artículo','Busca o escanea en el catálogo uno que no aparece aquí','real-other');
 }
 function drawArticles(){var el=document.getElementById('realArticles');if(el)el.innerHTML=articlesHtml();}
 function locationHtml(){
  var a=currentAssignment();if(!a)return backButton('Volver a las ubicaciones')+'<div class="vis-empty">Esa ubicación ya no está asignada a esta cuenta.</div>';
  var list=articles&&articles.list||[],done=list.filter(function(p){return articleCounted(a,p);}).length,cyc=articles&&articles.cycle;
  var next=nextLocation(a);
- return searchBox()+backButton('Volver a las ubicaciones')
+ var pend=pendingArticles(a);
+ return (notice?'<div class="vis-card real-notice" role="status">'+icon('circle-check')+' '+esc(notice)+'</div>':'')+searchBox()+backButton('Volver a las ubicaciones')
   +'<div class="vis-card real-location-card"><h2>'+icon('map-pin')+' '+esc(a.location_code)+'</h2><p class="vis-help">'+esc((cyc?cycleName(cyc)+' · ':'')+'Artículos con stock o posición fija asignada · sin existencias'+(articles&&articles.source==='bc_current'?' (según la última importación de BC)':''))+'</p>'
   +(list.length?'<span class="vis-chip">'+esc(done+' de '+list.length+' contados')+'</span>':'')+'</div>'
   +'<div id="realArticles" class="real-articles vis-stack" aria-live="polite">'+articlesHtml()+'</div>'
+  +(pend.length&&!(articles&&articles.loading)?'<button type="button" class="vis-button-secondary real-zero" onclick="INVENTA_REAL.zeroPending()">'+icon('x')+' '+esc('Los pendientes no están (0) · '+pend.length+(pend.length===1?' artículo':' artículos'))+'</button>':'')
   +(next?'<button type="button" class="vis-button-primary" onclick="INVENTA_REAL.location('+js(next.id)+')">'+icon('arrow-right')+' '+esc('Siguiente ubicación · '+next.location_code)+'</button>':'');
 }
 function otherHtml(){
@@ -224,7 +238,17 @@ async function scannedArticle(raw){
  draw();return false;
 }
 function scanArticle(){if(typeof root.openScanner==='function')root.openScanner('realart');else{var el=document.getElementById('realProdSearch');if(el&&el.focus)el.focus();}}
-function nextLocation(a){var list=sortedAssignments(),i=list.findIndex(function(x){return x.id===a.id;});for(var j=i+1;j<list.length;j++)if(!locationCounted(list[j]))return list[j];return null;}
+function nextLocation(a){var list=sortedAssignments(),i=list.findIndex(function(x){return x.id===a.id;});for(var j=i+1;j<list.length;j++)if(!isDone(list[j]))return list[j];return null;}
+/* Tras guardar, la lista leída de la ubicación lo marca como contado (la lectura de recuentos solo trae los últimos 100). */
+function markCounted(a,product){(known[a.id]||[]).forEach(function(p){if(p.product_code===product)p.counted=true;});}
+function pendingArticles(a){var list=a&&known[a.id];return Array.isArray(list)?list.filter(function(p){return !articleCounted(a,p);}):[];}
+/* Tras guardar: si la ubicación queda completa, pasa a la siguiente pendiente del recorrido. */
+function advance(a,saved){
+ if(!isDone(a)){notice='';message=saved;view='location';draw();return false;}
+ var next=nextLocation(a);
+ if(next){openLocation(next.id);notice=a.location_code+' completa · ahora '+next.location_code+'.';message=saved;draw();return true;}
+ notice=a.location_code+' completa · no quedan ubicaciones pendientes en tu recorrido.';message=saved;view='location';draw();return false;
+}
 /* ── Pantalla 4 · recuento del artículo: apuntes de palés y sueltas con total ── */
 function total(){return round3(notes.reduce(function(s,n){return s+n.quantity;},0));}
 function palletPreview(){var f=calc.map(parse);if(f.some(function(x){return !Number.isFinite(x);}))return null;return round3(f.reduce(function(a,b){return a*b;},1));}
@@ -311,7 +335,7 @@ async function loadArticles(){
   var r=await m().realApi('rpc/location_articles','p_campaign='+encodeURIComponent(a.campaign_id)+'&p_location='+encodeURIComponent(a.location_code),'GET');
   if(Array.isArray(r))r=r[0];
   if(ticket!==articleSerial)return null;
-  articles={location:a.location_code,campaign:a.campaign_id,cycle:(r&&r.cycle)||1,source:(r&&r.source)||'',list:Array.isArray(r&&r.articles)?r.articles:[]};
+  articles={location:a.location_code,campaign:a.campaign_id,cycle:(r&&r.cycle)||1,source:(r&&r.source)||'',list:Array.isArray(r&&r.articles)?r.articles.map(function(x){return Object.assign({},x);}):[]};known[a.id]=articles.list;
  }catch(e){if(ticket!==articleSerial)return null;articles={location:a.location_code,campaign:a.campaign_id,error:e.message,list:[]};}
  if(view==='location')draw();else drawArticles();
  return articles;
@@ -320,6 +344,7 @@ async function loadArticles(){
 function openAisle(k){aisleSel=k;go2('locations');}
 function openLocation(id){
  var a=byId(id);if(!a){message='Esa ubicación ya no está asignada a esta cuenta. Pulsa Actualizar.';status();return false;}
+ notice='';
  if(current!==id){articles=null;}
  current=id;aisleSel=aisleOf(a.location_code);article=null;notes=[];go2('location');loadArticles();return true;
 }
@@ -331,6 +356,7 @@ function startCount(p){
 function choose(i){var p=articles&&articles.list[i];if(!p)return false;return startCount(p);}
 function other(){if(!currentAssignment())return false;search={q:'',loading:false,error:'',list:[]};go2('other');return true;}
 function back(){
+ notice='';
  if(view==='count'||view==='other'){article=null;notes=[];go2('location');return;}
  if(view==='location'){go2('locations');return;}
  go2('aisles');
@@ -365,6 +391,22 @@ function addLoose(){
  notes.push({type:'units',quantity:round3(q)});loose='';message='Añadidas '+fmt(q)+' sueltas.';draw();return true;
 }
 function removeNote(i){if(!notes[i])return false;readCalc();notes.splice(i,1);message='Apunte quitado.';draw();return true;}
+/* 0.32.9 · «Los pendientes no están (0)»: un recuento 0 por cada artículo de la lista sin contar,
+   con un apunte «not_found» para distinguirlo de un 0 escrito a mano. Nunca toca los ya contados. */
+async function zeroPending(){
+ try{
+  if(busy)return false;
+  var uid=m().getUserId();if(!m().isAuthenticated())throw Error('Inicia sesión con una cuenta habilitada.');
+  var a=currentAssignment();if(!a)throw Error('Selecciona una ubicación asignada.');
+  var pend=pendingArticles(a);if(!pend.length)throw Error('No quedan artículos pendientes en esta ubicación.');
+  if(root.confirm&&!root.confirm('¿Registrar 0 en '+pend.length+(pend.length===1?' artículo pendiente':' artículos pendientes')+' de '+a.location_code+' ('+pend.map(function(p){return p.product_code;}).join(', ')+')?\nLos ya contados no cambian.'))return false;
+  var queue=read(uid),at=new Date().toISOString();
+  pend.forEach(function(p){queue.push({body:{campaign_id:a.campaign_id,location_code:a.location_code,product_code:p.product_code,lot:'',quantity:0,actor_id:uid,entries:[{type:'not_found',quantity:0}],client_mutation_id:crypto.randomUUID(),previous_id:null,correction_reason:null},queued_at:at});});
+  write(uid,queue);pend.forEach(function(p){markCounted(a,p.product_code);});
+  advance(a,'Guardado 0 en '+pend.length+(pend.length===1?' artículo':' artículos')+' de '+a.location_code+'; enviando…');
+  await sync();return true;
+ }catch(e){message=failText(e);status();return false;}
+}
 function discard(i){
  var uid=m().getUserId();if(!uid)return false;var r=readRejected(uid),x=r[i];if(!x)return false;
  var b=x.body||{};if(root.confirm&&!root.confirm('¿Descartar el recuento rechazado de '+b.product_code+' en '+b.location_code+'? No se ha guardado en el servidor.'))return false;
@@ -404,17 +446,18 @@ async function save(){
   var entries=notes.map(function(n){return n.type==='pallet'?{type:'pallet',factors:n.factors.slice(),quantity:n.quantity}:{type:'units',quantity:n.quantity};});
   var body={campaign_id:assignment.campaign_id,location_code:assignment.location_code,product_code:article.product_code,lot:prior?prior.lot:'',quantity:quantity,actor_id:uid,entries:entries,client_mutation_id:crypto.randomUUID(),previous_id:prior?prior.id:null,correction_reason:prior?reason:null};
   var queue=read(uid);queue.push({body:body,queued_at:new Date().toISOString()});write(uid,queue);
-  message='Guardado '+fmt(quantity)+' de '+article.product_code+' en este móvil; enviando…';
-  article=null;notes=[];view='location';draw();
+  markCounted(assignment,article.product_code);
+  var saved='Guardado '+fmt(quantity)+' de '+article.product_code+' en este móvil; enviando…';
+  article=null;notes=[];advance(assignment,saved);
   await sync();return true;
  }catch(e){message=failText(e);status();return false;}
 }
 root.INVENTA_REAL={
  total:drawCalc,calc:drawCalc,totalValue:total,notes:function(){return JSON.parse(JSON.stringify(notes));},view:function(){return view;},
- articles:loadArticles,choose:choose,other:other,searchProducts:searchProducts,pickProduct:pickProduct,scanArticle:scanArticle,scannedArticle:scannedArticle,discard:discard,rejected:function(){var u=m().getUserId();return u?readRejected(u):[];},back:back,aisle:openAisle,location:openLocation,findLocation:findLocation,pick:pick,scan:scan,scanned:scanned,
+ articles:loadArticles,choose:choose,other:other,zeroPending:zeroPending,state:function(id){var a=byId(id);return a?locationState(a):null;},searchProducts:searchProducts,pickProduct:pickProduct,scanArticle:scanArticle,scannedArticle:scannedArticle,discard:discard,rejected:function(){var u=m().getUserId();return u?readRejected(u):[];},back:back,aisle:openAisle,location:openLocation,findLocation:findLocation,pick:pick,scan:scan,scanned:scanned,
  addPallet:addPallet,addLoose:addLoose,remove:removeNote,handover:handover,isBusy:function(){return busy;},
  leave:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';},
- open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;lastRead='';diagnostic='';view='aisles';search={q:'',loading:false,error:'',list:[]};aisleSel='';current='';article=null;notes=[];draw();return reload();},
+ open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;known={};notice='';lastRead='';diagnostic='';view='aisles';search={q:'',loading:false,error:'',list:[]};aisleSel='';current='';article=null;notes=[];draw();return reload();},
  close:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';go('home');},
  reload:reload,sync:sync,diagnose:diagnose,save:save,flush:flush,payloadEqual:payloadEqual,aisleOf:aisleOf,parse:parse};
 root.addEventListener('online',function(){if(m().isAuthenticated())sync();});

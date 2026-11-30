@@ -1,5 +1,14 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.32.9 · 2026-11-30 · PROGRAMADO (rama lab/100-cerrar-ubicacion-20261130, línea 100)
+
+- **«Los pendientes no están (0)»:** en la ficha de la ubicación, tras confirmar (lista los códigos), guarda un recuento 0 por cada artículo de la lista que aún no está contado, con el apunte `not_found` para distinguirlo de un 0 escrito a mano. No toca los ya contados. Va a la cola como cualquier recuento y funciona sin conexión.
+- **Estado real de la ubicación:** «Contada» solo cuando están contados todos sus artículos, «En curso» si falta alguno y «Pendiente» si no tiene ninguno. Se aplica a las tarjetas y al avance del pasillo. Si este móvil aún no ha leído la lista de artículos, se usa lo que dice el servidor.
+- **Paso a la siguiente:** al completar una ubicación (guardando el último artículo o con el botón de 0), la app abre la siguiente ubicación pendiente del recorrido y avisa: «K00-P02 completa · ahora K00-P03». En la última, lo indica.
+- Lo guardado queda marcado como contado en la ficha aunque la lectura de recuentos del servidor (los últimos 100) no lo traiga. La lista de artículos se copia al leerla.
+- «Otro artículo»: el texto de la tarjeta ya habla del catálogo.
+- Sin cambios en Supabase. Pruebas: nueva `tests/cerrar-ubicacion.test.cjs` (8). Interfaz 303/303.
+
 ## 0.32.8 · 2026-11-30 · PROGRAMADO (rama lab/100-otro-articulo-20261130, línea 100)
 
 - **«Otro artículo» busca en el catálogo:** sustituye a la ventana del navegador. Se busca por código, descripción o código de barras (consultas `products` y `barcodes`, solo lectura, 20 resultados como máximo) o se escanea el artículo (escáner en modo `realart`). Solo se puede contar un artículo que exista en el catálogo; sin conexión no se puede contar otro artículo. El texto de búsqueda se limpia para que no altere el filtro del servidor.
