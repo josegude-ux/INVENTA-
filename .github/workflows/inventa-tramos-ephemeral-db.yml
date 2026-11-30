@@ -10,6 +10,8 @@ on:
       - 'tests/tramos-lab/**'
       - 'tests/referencias-lab/**'
       - 'tests/borrar-campana-lab/**'
+      - 'tests/preparar-lab/**'
+      - 'prepare-plan.js'
       - '.github/workflows/inventa-tramos-ephemeral-db.yml'
 permissions:
   contents: read
@@ -65,3 +67,9 @@ jobs:
           bash tests/borrar-campana-lab/run.sh | tee /tmp/borrar.log
           grep -q 'BORRAR CAMPAÑA LAB: OK' /tmp/borrar.log
           ! grep -q 'FALLO' /tmp/borrar.log
+      - name: 0.36.0 preparar inventario (reparto de prepare-plan.js frente al servidor, tramos seguidos)
+        run: |
+          psql -X -q -d postgres -c "drop database inventa_tramos_test with (force)" -c "create database inventa_tramos_test"
+          bash tests/preparar-lab/run.sh | tee /tmp/preparar.log
+          grep -q 'PREPARAR INVENTARIO LAB: OK' /tmp/preparar.log
+          ! grep -q 'FALLO' /tmp/preparar.log

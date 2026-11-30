@@ -70,12 +70,12 @@ function gestion(opts={}){
  return {api,last:()=>html.at(-1)||'',boot:async()=>{listeners.DOMContentLoaded&&listeners.DOMContentLoaded();await tick();}};
 }
 
-test('5 · Resumen sin campañas: pasos 1·2·3, el primero activo con «Ir a Campañas»',async()=>{
+test('5 · Resumen sin campañas: pasos 1·2·3; Administración empieza con «Preparar inventario» (0.36.0)',async()=>{
  const g=gestion();await g.boot();g.api.open('dashboard');await tick();const t=g.last();
  assert.match(t,/<h2>No hay campaña activa<\/h2>/);
  assert.match(t,/Los operarios no ven nada en «Mis recuentos» hasta completar estos pasos/);
  assert.match(t,/start-step--current"><span class="start-step-num" aria-hidden="true">1<\/span><span class="start-step-copy"><b>Crear la campaña<\/b>/);
- assert.match(t,/onclick="INVENTA_MGMT\.open\('campaigns'\)">Ir a Campañas/);
+ assert.match(t,/onclick="INVENTA_MGMT\.open\('prepare'\)">Preparar inventario/);
  assert.ok(t.indexOf('start-steps')<t.indexOf('Estado general'),'arriba del resumen');
 });
 
