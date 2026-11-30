@@ -1,5 +1,19 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.35.2 · 2026-11-30 · PROGRAMADO (rama lab/100-sin-campana-20261130, línea 100)
+
+- **Mis recuentos sin trabajo.** En lugar de una lista vacía, el operario ve un aviso claro con el botón «Actualizar». Hay dos casos:
+  - **No hay ningún inventario abierto:** «Cuando Supervisión abra el inventario y te asigne un tramo, aparecerá aquí».
+  - **Hay un inventario abierto, pero esta cuenta no tiene ubicaciones:** indica qué campaña es y que pida un tramo a Supervisión.
+
+  También avisa si quedan recuentos en el móvil pendientes de enviar o rechazados. Para saber si hay campaña activa, la app lee solo la campaña activa, que es lo único que RLS deja ver al operario.
+- **Resumen de Gestión: pasos guiados** cuando no hay campaña activa o cuando la activa no tiene tramos.
+  - Los pasos son: 1 · Crear la campaña → 2 · Abrirla → 3 · Asignar tramos. Cada uno se marca como hecho según el estado real y el paso actual tiene un botón que lleva a la pestaña.
+  - Supervisión ve que crear y abrir la campaña lo hace Administración, y en esos pasos no tiene botón.
+- **Avance y diferencias y Tramos sin campaña:** aviso con el botón «Ir a Campañas».
+- Sin cambios en Supabase.
+- **Pruebas:** nueva `tests/sin-campana.test.cjs` (9). Interfaz 333/333.
+
 ## 0.35.1 · 2026-11-30 · PROGRAMADO (rama lab/100-sin-lotes-20261130, línea 100)
 
 - **Sin lotes en toda la app.** Se retiran los restos de lotes de versiones anteriores:
