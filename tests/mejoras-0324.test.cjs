@@ -129,27 +129,30 @@ test('informe: una cuenta Operario no puede generarlo',async()=>{
 
 // ── 2 · Buscar o escanear ubicación ──
 function counts(){
+ const pages=[],last=()=>pages.at(-1)||'';
  const memory=new Map(),els=new Map([['realSyncStatus',{textContent:'',dataset:{}}],['realDiagStatus',{textContent:''}],['realAssignment',{value:''}],['realFindLoc',{value:''}]]);
  const ASSIGN=['K00-P02','K00-P10','K01-P01'].map(c=>({id:'as-'+c,campaign_id:'camp',location_code:c,campaigns:{name:'Anual ficticia',status:'active'}}));
  const m={profile:{display_name:'Operario Uno'},getUserId:()=>'op-1',isAuthenticated:()=>true,refreshProfile:async()=>{},logout:async()=>{},
-  realApi:async(t,p,method)=>{if(t==='assignments')return ASSIGN;if(method==='POST'){throw Object.assign(Error('La sesión ha caducado. Vuelve a entrar con tu correo y contraseña.'),{kind:'session_expired',status:401});}return [];}};
+  realApi:async(t,p,method)=>{if(t==='assignments')return ASSIGN;if(t==='rpc/location_articles')return {cycle:1,articles:[{product_code:'ART-1',description:'Ficticio',unit:'UD'}]};if(method==='POST'){throw Object.assign(Error('La sesión ha caducado. Vuelve a entrar con tu correo y contraseña.'),{kind:'session_expired',status:401});}return [];}};
  const w={INVENTA_MGMT:m,navigator:{},addEventListener(){}};
  vm.runInNewContext(rc,{window:w,document:{getElementById:id=>els.get(id)||({value:{realProduct:'ART-1',realQty:'3'}[id]||''})},localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)},
-  crypto:{randomUUID:()=>'mut'},place(){},go(){},homeIcon:n=>'<svg data-icon="'+n+'"></svg>'});
- return {api:w.INVENTA_REAL,els,memory,find:v=>{els.get('realFindLoc').value=v;},sel:()=>els.get('realAssignment').value,status:()=>els.get('realSyncStatus').textContent};
+  crypto:{randomUUID:()=>'mut'},place:h=>pages.push(h),go(){},homeIcon:n=>'<svg data-icon="'+n+'"></svg>'});
+
+ return {api:w.INVENTA_REAL,els,memory,find:v=>{els.get('realFindLoc').value=v;},sel:()=>w.INVENTA_REAL.view()==='location'?(/vis-icon-map-pin"\/><\/svg> ([A-Z0-9-]+)<\/h2>/.exec(last())||[])[1]:'',status:()=>els.get('realSyncStatus').textContent};
 }
 
 test('escáner (código + Intro): selecciona la ubicación asignada y deja el campo listo',async()=>{
  const f=counts();await f.api.open();
  f.find('k00 p10');assert.equal(f.api.findLocation(true),true);
- assert.equal(f.sel(),'as-K00-P10');assert.equal(f.els.get('realFindLoc').value,'','listo para el siguiente escaneo');
- assert.match(f.status(),/Ubicación K00-P10 seleccionada/);
+ assert.equal(f.sel(),'K00-P10','abre la ficha de la ubicación');
+ assert.match(f.status(),/Ubicación K00-P10 abierta/);
 });
 
 test('mientras se escribe solo elige si hay una única coincidencia',async()=>{
  const f=counts();await f.api.open();
  f.find('K0');assert.equal(f.api.findLocation(false),false);assert.equal(f.sel(),'');
- f.find('K01');assert.equal(f.api.findLocation(false),true);assert.equal(f.sel(),'as-K01-P01');
+ f.find('K01');assert.equal(f.api.findLocation(false),true);assert.equal(f.sel(),'','no abre mientras se escribe');
+ assert.match(f.status(),/Pulsa Intro para abrir K01-P01/);
 });
 
 test('ubicación no asignada: lo dice y no selecciona nada',async()=>{
@@ -161,8 +164,8 @@ test('ubicación no asignada: lo dice y no selecciona nada',async()=>{
 
 test('sesión caducada al enviar: aviso claro y el apunte sigue en el móvil',async()=>{
  const f=counts();await f.api.open();
- f.find('K00-P02');f.api.findLocation(true);
- await f.api.save();
+ f.find('K00-P02');f.api.findLocation(true);await new Promise(r=>setImmediate(r));
+ f.api.choose(0);f.api.addLoose();await f.api.save();
  assert.equal(JSON.parse(f.memory.get('inventa-count-outbox-v1:op-1')).length,1);
  assert.match(f.status(),/sesión ha caducado.*1 apunte sigue guardado en este móvil/);
 });
