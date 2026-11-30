@@ -391,7 +391,7 @@ function contentFor(tab,d){
  if(tab==='movements'){
   return mgmtCard('Movimiento interno · No escribe en BC',mgmtSelect('moveCamp','Campaña abierta',d.campaigns,'id','name')
    +mgmtSelect('moveSource','Origen',d.locations,'code','code')+mgmtSelect('moveDestination','Destino',d.locations,'code','code')
-   +mgmtSelect('moveProduct','Artículo',d.products,'code','description')+mgmtField('moveLot','Lote','Si corresponde')
+   +mgmtSelect('moveProduct','Artículo',d.products,'code','description')
    +mgmtField('moveQty','Cantidad','1','number')+mgmtField('moveReason','Motivo','Reubicación')+mgmtButton('Registrar movimiento','newMovement()',true))
    +mgmtCard('Movimientos registrados',empty(d.movements.map(function(m){return row(m.source_location+' → '+m.destination_location,m.product_code+' · '+m.quantity+' · '+m.reason+' · '+ftime(m.created_at));})));
  }
@@ -452,20 +452,19 @@ function catalogContent(d){
  var fixed=d.fixed||[],stocks=d.stock||[],pmap=new Map((d.products||[]).map(function(p){return [p.code,p];}));
  var byProduct=new Map();
  function add(code){
-  if(!byProduct.has(code))byProduct.set(code,{code:code,total:0,lots:[],fixed:false,priority:99});
+  if(!byProduct.has(code))byProduct.set(code,{code:code,total:0,fixed:false,priority:99});
   return byProduct.get(code);
  }
  fixed.forEach(function(f){var x=add(f.product_code);x.fixed=true;x.priority=Math.min(x.priority,f.priority||1);});
   stocks.forEach(function(s){
    var q=Number(s.quantity);
    if(!Number.isFinite(q)||q===0)return;
-   var x=add(s.product_code);x.total+=q;if(s.lot)x.lots.push({code:s.lot,quantity:q});
+   var x=add(s.product_code);x.total+=q;
   });
   var entries=[...byProduct.values()].sort(function(a,b){return (Number(b.fixed)-Number(a.fixed))||(a.priority-b.priority)||a.code.localeCompare(b.code,'es',{numeric:true});});
   var display=entries.length?entries.map(function(e){
   var p=pmap.get(e.code)||{},name=p.description||'Artículo sin descripción',unit=p.unit||'UD';
   return '<div class="catalog-product'+(e.fixed?' catalog-fixed-shade':'')+'"><div><b>'+safe(e.code)+'</b><small>'+safe(name)+'</small>'
-   +(e.lots.length?'<small>Lotes: '+e.lots.map(function(l){return safe(l.code)+' ('+l.quantity.toLocaleString('es-ES')+')';}).join(', ')+'</small>':'')
    +'</div><div class="catalog-product-right"><b>'+e.total.toLocaleString('es-ES')+' '+safe(unit)+'</b>'
    +(e.total<0?'<span class="vis-chip management-warning">STOCK NEGATIVO BC</span>':'')
    +(e.fixed&&e.total===0?'<span class="vis-chip management-warning">'+(d.hasImport?'SIN STOCK':'SIN DATOS BC')+'</span>':'')
@@ -930,17 +929,18 @@ function campaignReportRows(data){
  var names={};(data.profiles||[]).forEach(function(p){names[p.user_id]=p.display_name||'Sin nombre';});
  var replaced={};(data.counts||[]).forEach(function(c){if(c.previous_id)replaced[c.previous_id]=true;});
  var keys={},order=[];
- function key(loc,prod,lot){var k=loc+'\u0001'+prod+'\u0001'+(lot||'');if(!keys[k]){keys[k]={location_code:loc,product_code:prod,lot:lot||'',description:'',stock:null,c1:null,c2:null};order.push(k);}return keys[k];}
- (data.stock||[]).forEach(function(s){var r=key(s.location_code,s.product_code,s.lot);r.stock=s.quantity;r.description=s.products&&s.products.description||r.description;});
+ // 0.35.1 · INVENTA no gestiona lotes: una línea por ubicación y artículo; las líneas de BC del mismo artículo se suman.
+ function key(loc,prod){var k=loc+'\u0001'+prod;if(!keys[k]){keys[k]={location_code:loc,product_code:prod,description:'',stock:null,c1:null,c2:null};order.push(k);}return keys[k];}
+ (data.stock||[]).forEach(function(s){var r=key(s.location_code,s.product_code);r.stock=Math.round(((r.stock===null?0:Number(r.stock))+Number(s.quantity||0))*1000)/1000;r.description=s.products&&s.products.description||r.description;});
  (data.counts||[]).filter(function(c){return !replaced[c.id];}).sort(function(a,b){return String(a.created_at).localeCompare(String(b.created_at));}).forEach(function(c){
-  var r=key(c.location_code,c.product_code,c.lot);r.description=r.description||(c.products&&c.products.description)||'';
+  var r=key(c.location_code,c.product_code);r.description=r.description||(c.products&&c.products.description)||'';
   if(Number(c.cycle)===2)r.c2=c;else r.c1=c;});
  var open={};(data.incidents||[]).forEach(function(i){if(i.status!=='resolved'){var k=(i.location_code||'')+'\u0001'+(i.product_code||'');open[k]=(open[k]||0)+1;}});
- order.sort(function(a,b){var x=keys[a],y=keys[b];return x.location_code.localeCompare(y.location_code,'es',{numeric:true})||x.product_code.localeCompare(y.product_code)||x.lot.localeCompare(y.lot);});
+ order.sort(function(a,b){var x=keys[a],y=keys[b];return x.location_code.localeCompare(y.location_code,'es',{numeric:true})||x.product_code.localeCompare(y.product_code);});
  function diff(c,stock){return c?num(Number(c.quantity)-Number(stock||0)):'';}
  function result(c,stock){if(!c)return stock===null?'':'Sin contar';if(c.check_result==='difference_confirmed')return 'Diferencia confirmada';return Number(c.quantity)===Number(stock||0)?'Coincide':'Diferencia';}
- var head=['Ubicación','Artículo','Descripción','Lote','Teórico BC','Primer recuento','Diferencia 1º','Resultado 1º','Contado por (1º)','Pareja (1º)','Fecha 1º','Segundo recuento','Diferencia 2º','Contado por (2º)','Incidencias abiertas'];
- return [head].concat(order.map(function(k){var r=keys[k],a=r.c1,b=r.c2;return [r.location_code,r.product_code,r.description,r.lot,num(r.stock),
+ var head=['Ubicación','Artículo','Descripción','Teórico BC','Primer recuento','Diferencia 1º','Resultado 1º','Contado por (1º)','Pareja (1º)','Fecha 1º','Segundo recuento','Diferencia 2º','Contado por (2º)','Incidencias abiertas'];
+ return [head].concat(order.map(function(k){var r=keys[k],a=r.c1,b=r.c2;return [r.location_code,r.product_code,r.description,num(r.stock),
   a?num(a.quantity):'',diff(a,r.stock),result(a,r.stock),a?names[a.actor_id]||'':'',a&&a.partner_id?names[a.partner_id]||'':'',a?ftime(a.created_at):'',
   b?num(b.quantity):'',diff(b,r.stock),b?names[b.actor_id]||'':'',open[r.location_code+'\u0001'+r.product_code]||''];}));
 }
@@ -983,7 +983,7 @@ function printFixedReport(){
  w.document.open();w.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>INVENTA · Posiciones fijas</title><style>body{font-family:Arial,sans-serif;margin:25px;color:#203047}table{border-collapse:collapse;width:100%}th,td{padding:8px;border:1px solid #d4dfe9;text-align:left}th{background:#edf3f9}tr{break-inside:avoid}small{color:#64748b}@media print{button{display:none}}</style></head><body><h1>INVENTA · Informe de posiciones fijas</h1><small>Generado: '+safe(ftime(new Date().toISOString()))+' · Total: '+fixedReportRows.length+' asignaciones</small><table><thead><tr><th>Ubicación</th><th>Artículo</th><th>Descripción</th><th>Stock BC</th></tr></thead><tbody>'+rows+'</tbody></table><button onclick="window.print()">Imprimir / Guardar PDF</button></body></html>');w.document.close();
 }
 
-function newSnapshot(){mutate(function(){return api('stock_snapshot','', 'POST',{campaign_id:required(val('snapCamp'),'campaña'),location_code:required(val('snapLoc'),'ubicación'),product_code:required(val('snapProd'),'artículo'),lot:val('snapLot'),quantity:qty(val('snapQty')),source:'BC'});},'Existencias importadas sin modificar BC.');}
+function newSnapshot(){mutate(function(){return api('stock_snapshot','', 'POST',{campaign_id:required(val('snapCamp'),'campaña'),location_code:required(val('snapLoc'),'ubicación'),product_code:required(val('snapProd'),'artículo'),lot:'',quantity:qty(val('snapQty')),source:'BC'});},'Existencias importadas sin modificar BC.');}
 function parseCSV(text){var rows=[],row=[],part='',quote=false;for(var i=0;i<text.length;i++){var c=text[i];if(c==='"'){if(quote&&text[i+1]==='"'){part+='"';i++;}else quote=!quote;}else if(c===';'&&!quote){row.push(part.trim());part='';}else if((c==='\n'||c==='\r')&&!quote){if(c==='\r'&&text[i+1]==='\n')i++;row.push(part.trim());part='';if(row.some(Boolean))rows.push(row);row=[];}else part+=c;}if(quote)throw Error('Comillas sin cerrar en CSV');row.push(part.trim());if(row.some(Boolean))rows.push(row);return rows;}
 async function importCSV(){
  if(!isManager())return;var input=document.getElementById('snapFile'),file=input&&input.files&&input.files[0];
@@ -1000,7 +1000,7 @@ async function importCSV(){
  await mutate(async function(){for(var start=0;start<values.length;start+=100)await api('stock_snapshot','', 'POST',values.slice(start,start+100));},'Importadas '+values.length+' líneas a la campaña.');
  }catch(e){notice='Error CSV: '+e.message;render();}
 }
-function newMovement(){mutate(function(){return api('movements','', 'POST',{campaign_id:required(val('moveCamp'),'campaña abierta'),source_location:required(val('moveSource'),'origen'),destination_location:required(val('moveDestination'),'destino'),product_code:required(val('moveProduct'),'artículo'),lot:val('moveLot'),quantity:qty(val('moveQty')),reason:required(val('moveReason'),'motivo'),actor_id:getId(),client_mutation_id:uuid()});},'Movimiento interno registrado sin escribir en BC.');}
+function newMovement(){mutate(function(){return api('movements','', 'POST',{campaign_id:required(val('moveCamp'),'campaña abierta'),source_location:required(val('moveSource'),'origen'),destination_location:required(val('moveDestination'),'destino'),product_code:required(val('moveProduct'),'artículo'),lot:'',quantity:qty(val('moveQty')),reason:required(val('moveReason'),'motivo'),actor_id:getId(),client_mutation_id:uuid()});},'Movimiento interno registrado sin escribir en BC.');}
 function updateUser(id){if(!isAdmin())return;if(id===getId()&&(!document.getElementById('enabled_'+id).checked||val('role_'+id)!=='admin')){notice='Para evitar bloquear el único administrador, no puedes quitarte el rol ni desactivar tu propia cuenta desde esta pantalla.';render();return;}mutate(function(){var reason=val('reason_'+id);if(reason.length<5)throw Error('Explica el motivo con al menos cinco caracteres.');return api('profiles','user_id=eq.'+id+'&version=eq.'+permissionVersions[id],'PATCH',{role:val('role_'+id),enabled:document.getElementById('enabled_'+id).checked,permission_reason:reason}).then(function(rows){if(!rows.length)throw Error('El perfil cambió en otro dispositivo. Recarga y revisa los permisos.');});},'Permisos actualizados y registrados.');}
 var apiObject={adjustToggle:adjustToggle,adjustShow:adjustShow,adjustDownload:adjustDownload,adjustPrint:adjustPrint,progressView:progressSetView,progressFilter:progressFilter,progressAisle:progressAisleSet,progressLocation:progressLocation,progressToggle:progressToggle,progressPick:progressPick,progressPerson:progressPerson,progressRefresh:progressRefresh,progressSend:progressSend,progressState:function(){return progressState;},deleteCampaign:deleteCampaign,deletedSummary:deletedSummary,exportCampaignReport:exportCampaignReport,campaignReportRows:campaignReportRows,csvSafe:csvSafe,reLogin:reLogin,clearError:clearError,refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
 Object.defineProperty(apiObject,'profile',{get:function(){return profile;}});
