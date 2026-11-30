@@ -1,5 +1,16 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.35.1 · 2026-11-30 · PROGRAMADO (rama lab/100-sin-lotes-20261130, línea 100)
+
+- **Sin lotes en toda la app.** Se retiran los restos de lotes de versiones anteriores:
+  - **Informe de campaña:** desaparece la columna «Lote» y queda una línea por ubicación y artículo. Si BC trae varias líneas del mismo artículo y ubicación, se suman. Esto corrige además un descuadre: un recuento sin lote ya no aparece como «Sin contar» junto a la línea de BC con lote.
+  - **Movimientos:** desaparece el campo «Lote». El movimiento se envía con el lote vacío.
+  - **Posiciones fijas y ubicaciones:** desaparece el detalle «Lotes: …». Solo se muestra el total.
+  - **Existencias BC (alta manual):** se envía con el lote vacío.
+- La zona de demostración antigua (inventa07) no se toca.
+- Sin cambios en Supabase: la columna `lot` sigue en las tablas con su valor por defecto vacío.
+- Pruebas: el informe pasa a tener 14 columnas. Hay 2 pruebas nuevas: una de suma de líneas de BC y otra que comprueba que no queda ningún campo de lote en Gestión. Interfaz 324/324.
+
 ## 0.35.0 · 2026-11-30 · PROGRAMADO (rama lab/100-lista-ajustes-20261130, línea 100)
 
 - **Gestión → Avance y diferencias → «Ajustes BC»:** lista para introducir los ajustes **a mano** en Business Central. INVENTA no modifica BC.

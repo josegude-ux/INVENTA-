@@ -82,22 +82,23 @@ const DATA={
  incidents:[{location_code:'K00-P02',product_code:'ART-2',status:'open'},{location_code:'K00-P02',product_code:'ART-2',status:'resolved'}],
  profiles:NAMES};
 
-test('informe: una línea por ubicación, artículo y lote, en orden natural',()=>{
+test('informe: una línea por ubicación y artículo (sin lotes), en orden natural',()=>{
  const {api}=mgmt();const rows=api.campaignReportRows(DATA);
- assert.equal(rows[0][0],'Ubicación');assert.equal(rows[0].length,15);
+ assert.equal(rows[0][0],'Ubicación');assert.equal(rows[0].length,14);
+ assert.ok(!rows[0].some(h=>/lote/i.test(h)),'0.35.1: sin columna «Lote»');
  assert.deepEqual(rows.slice(1).map(r=>r[0]+'|'+r[1]),['K00-P02|ART-2','K00-P02|ART-3','K00-P02|ART-9','K00-P10|ART-1'],'P02 antes que P10');
 });
 
 test('informe: recuento vigente (corrección), diferencias, segundo recuento, pareja e incidencias',()=>{
  const {api}=mgmt();const r=Object.fromEntries(api.campaignReportRows(DATA).slice(1).map(x=>[x[0]+'|'+x[1],x]));
  const a=r['K00-P10|ART-1'];
- assert.equal(a[5],'10','vale la corrección, no el original');assert.equal(a[6],'0');assert.equal(a[7],'Coincide');
- assert.equal(a[8],'Operario Uno');assert.equal(a[9],'Operario Dos');
- assert.equal(a[11],'11');assert.equal(a[12],'1');assert.equal(a[13],'Operario Tres');
+ assert.equal(a[4],'10','vale la corrección, no el original');assert.equal(a[5],'0');assert.equal(a[6],'Coincide');
+ assert.equal(a[7],'Operario Uno');assert.equal(a[8],'Operario Dos');
+ assert.equal(a[10],'11');assert.equal(a[11],'1');assert.equal(a[12],'Operario Tres');
  const b=r['K00-P02|ART-2'];
- assert.equal(b[3],'L1');assert.equal(b[4],'5,5','decimales con coma para Excel');assert.equal(b[6],'-1,5');assert.equal(b[7],'Diferencia');assert.equal(b[14],1,'solo incidencias abiertas');
- assert.equal(r['K00-P02|ART-3'][7],'Sin contar');
- const n=r['K00-P02|ART-9'];assert.equal(n[4],'');assert.equal(n[2],'No esperado');assert.equal(n[6],'2','artículo no esperado: diferencia frente a 0');
+ assert.equal(b[3],'5,5','decimales con coma para Excel');assert.equal(b[5],'-1,5');assert.equal(b[6],'Diferencia');assert.equal(b[13],1,'solo incidencias abiertas');
+ assert.equal(r['K00-P02|ART-3'][6],'Sin contar');
+ const n=r['K00-P02|ART-9'];assert.equal(n[3],'');assert.equal(n[2],'No esperado');assert.equal(n[5],'2','artículo no esperado: diferencia frente a 0');
 });
 
 test('informe: el CSV neutraliza fórmulas y comillas',()=>{
@@ -179,5 +180,21 @@ test('0.32.6 · informe: sin teórico de campaña usa la importación BC vigente
  await h.api.exportCampaignReport('00000000-0000-4000-8000-00000000ca01');
  assert.ok(h.calls.some(c=>/bc_import_lines\?.*import_id=eq\.imp-1/.test(c.url)),'lee las líneas de la importación vigente');
  const line=h.blobs[0].text.split('\r\n')[1];
- assert.equal(line,'"K00-P01";"ART-1";"Cerveza ficticia";"";"12";"";"";"Sin contar";"";"";"";"";"";"";""');
+ assert.equal(line,'"K00-P01";"ART-1";"Cerveza ficticia";"12";"";"";"Sin contar";"";"";"";"";"";"";""','0.35.1: sin columna de lote');
+});
+
+// ── 0.35.1 · sin lotes ──
+test('0.35.1 · informe: varias líneas de BC del mismo artículo y ubicación se suman y cuadran con un único recuento',()=>{
+ const {api}=mgmt();
+ const rows=api.campaignReportRows({stock:[{location_code:'A01-P01',product_code:'ART-1',lot:'L1',quantity:3,products:{description:'Ficticio'}},{location_code:'A01-P01',product_code:'ART-1',lot:'L2',quantity:7,products:{description:'Ficticio'}}],
+  counts:[{id:'c1',location_code:'A01-P01',product_code:'ART-1',lot:'',quantity:10,cycle:1,actor_id:'op-1',created_at:'2026-11-30T08:00:00Z'}],incidents:[],profiles:NAMES});
+ assert.equal(rows.length,2,'una sola línea');
+ assert.deepEqual(rows[1].slice(0,7),['A01-P01','ART-1','Ficticio','10','10','0','Coincide']);
+});
+
+test('0.35.1 · Movimientos y Posiciones fijas sin lotes en el código de Gestión',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../warehouse-management.js'),'utf8');
+ assert.doesNotMatch(src,/moveLot|snapLot/,'sin campo «Lote» en Movimientos ni en Existencias');
+ assert.doesNotMatch(src,/'Lote'|Lotes: /,'sin columna ni detalle de lotes');
+ assert.match(src,/api\('movements','', 'POST',\{[^}]*lot:''/,'el movimiento se envía sin lote');
 });
