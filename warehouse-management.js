@@ -263,7 +263,10 @@ async function refreshBCStatus(){
 }
 async function dataFor(tab){
  if(tab==='dashboard'){
-  var arr=await Promise.all([api('campaigns','select=*&order=created_at.desc&limit=10'),api('locations','select=code'),api('products','select=code'),api('incidents','select=*&status=neq.resolved&limit=10'),api('assignments','select=*&order=created_at.desc&limit=10')]);return {campaigns:arr[0],locations:arr[1],products:arr[2],incidents:arr[3],assignments:arr[4]};
+  var arr=await Promise.all([api('campaigns','select=*&order=created_at.desc&limit=10'),api('locations','select=code'),api('products','select=code'),api('incidents','select=*&status=neq.resolved&limit=10'),api('assignments','select=*&order=created_at.desc&limit=10')]);
+  // 0.35.2 · Para los pasos guiados: ¿la campaña activa tiene ya tramos?
+  var act=curr(arr[0]),segs=act?await api('segments','select=id&campaign_id=eq.'+encodeURIComponent(act.id)+'&status=eq.active&limit=1').catch(function(){return null;}):[];
+  return {campaigns:arr[0],locations:arr[1],products:arr[2],incidents:arr[3],assignments:arr[4],activeHasSegments:Array.isArray(segs)?segs.length>0:null};
  }
  if(tab==='fixed'){
   if(!isAdmin())throw Error('Informe exclusivo de Administración.');
@@ -315,7 +318,7 @@ async function dataFor(tab){
 }
 function contentFor(tab,d){
  if(tab==='dashboard'){
-  return '<section class="management-summary"><h2>Estado general</h2><div class="management-metrics">'
+  return startSteps(d)+'<section class="management-summary"><h2>Estado general</h2><div class="management-metrics">'
   +metric('Campañas','list-checks',d.campaigns.length,'Registradas · '+(curr(d.campaigns)?'1 activa':'Ninguna activa'))
   +metric('Ubicaciones','map-pin',d.locations.length,'Registradas')
   +metric('Artículos','package',d.products.length,'Registrados')
@@ -559,6 +562,22 @@ function readSegForm(){
 function segKey(){return [segState.campaign,segState.cycle,segState.from.toUpperCase(),segState.to.toUpperCase()].join('|');}
 /* Identificador de orden (idea de F2 CP012): se reutiliza si hay que reintentar, para no duplicar. */
 function newMutationId(){return crypto.randomUUID();}
+/* ── 0.35.2 · Sin campaña activa: pasos guiados para empezar un inventario ──
+   1 · Crear campaña (borrador) → 2 · Activarla → 3 · Asignar tramos. Cada paso se marca por el estado real.
+   Crear y activar es solo de Administración (RLS); Supervisión ve los pasos y quién los hace. */
+function startSteps(d){
+ var cs=d.campaigns||[],act=curr(cs),draft=cs.find(function(c){return c.status==='draft';});
+ if(act&&d.activeHasSegments!==false)return '';
+ var admin=isAdmin(),steps=[
+  {done:!!(act||draft),title:'Crear la campaña',text:draft&&!act?'Borrador listo: «'+draft.name+'».':admin?'En «Campañas», con su nombre y tipo.':'Lo hace Administración.',tab:'campaigns',go:'Ir a Campañas'},
+  {done:!!act,title:'Activarla',text:act?'Activa: «'+act.name+'».':admin?'En «Campañas», pulsa «Abrir campaña: …» en el borrador.':'Lo hace Administración.',tab:'campaigns',go:'Ir a Campañas'},
+  {done:false,title:'Asignar tramos',text:act?'Reparte las ubicaciones entre las personas en «Tramos».':'Cuando la campaña esté activa.',tab:'assignments',go:'Ir a Tramos'}];
+ var next=steps.findIndex(function(s){return !s.done;});
+ return '<section class="vis-card start-steps" aria-label="Empezar un inventario"><h2>'+safe(act?'La campaña activa aún no tiene tramos':'No hay campaña activa')+'</h2><p class="vis-help">Los operarios no ven nada en «Mis recuentos» hasta completar estos pasos.</p><ol class="start-steps-list">'
+  +steps.map(function(s,i){var cur=i===next;return '<li class="start-step'+(s.done?' start-step--done':cur?' start-step--current':'')+'"><span class="start-step-num" aria-hidden="true">'+(s.done?'✓':i+1)+'</span><span class="start-step-copy"><b>'+safe(s.title)+(s.done?' · hecho':'')+'</b><small>'+safe(s.text)+'</small></span>'
+   +(cur&&(admin||s.tab==='assignments'||act)?'<button type="button" class="vis-button-'+(cur?'primary':'secondary')+' start-step-go" onclick="INVENTA_MGMT.open(\''+s.tab+'\')">'+safe(s.go)+'</button>':'')+'</li>';}).join('')+'</ol></section>';
+}
+function noCampaignCard(title,text){return mgmtCard(title,'<div class="vis-empty">'+safe(text)+'</div>'+mgmtButton('Ir a Campañas',"open('campaigns')",true));}
 /* ── 0.34.0 · Avance y diferencias (solo Supervisión y Administración) ──
    Lee lo que RLS ya permite a Supervisión (importación BC vigente, recuentos, asignaciones, tramos, perfiles),
    calcula en el navegador con INVENTA_DIFF y manda ubicaciones a 2º recuento con preview_segment/assign_segment
@@ -598,7 +617,7 @@ function pBar(total,ok,small,big,part){
 function pChip(label,fn,on){return '<button type="button" class="progress-chip'+(on?' progress-chip--on':'')+'" aria-pressed="'+(on?'true':'false')+'" onclick="INVENTA_MGMT.'+fn+'">'+safe(label)+'</button>';}
 function pKpi(value,label,kind){return '<div class="vis-card progress-kpi'+(kind?' progress-kpi--'+kind:'')+'"><strong>'+safe(value)+'</strong><span>'+safe(label)+'</span></div>';}
 function progressView(d){
- if(!d.campaign)return mgmtCard('Avance y diferencias','<div class="vis-empty">No hay ninguna campaña activa. Crea o abre una en «Campañas» para ver el avance.</div>');
+ if(!d.campaign)return noCampaignCard('Avance y diferencias','No hay ninguna campaña activa. Crea o abre una en «Campañas» para ver el avance.');
  var r=d.result,t=r.totals,v=progressState.view;
  var head='<div class="progress-head"><div><b>'+safe(d.campaign.name)+'</b><div class="vis-help">'+safe((d.noImport?'Sin importación de BC: no se pueden calcular diferencias.':'BC importado '+ftime(d.importedAt))+' · Solo Supervisión y Administración ven las cantidades de BC.')+'</div></div>'
   +'<button type="button" class="vis-icon-button vis-icon-button--outline" aria-label="Actualizar" title="Actualizar" onclick="INVENTA_MGMT.progressRefresh()">'+homeIcon('refresh-cw')+'</button></div>'
@@ -776,7 +795,7 @@ function segmentRow(d,s){
  return html+'</div>';
 }
 function segmentsView(d){
- if(!d.campaigns.length)return mgmtCard('Tramos','<div class="vis-empty">No hay campañas abiertas. Crea una campaña antes de asignar tramos.</div>');
+ if(!d.campaigns.length)return noCampaignCard('Tramos','No hay campañas abiertas. Crea una campaña antes de asignar tramos.');
  var form=segSelect('segCampaign','Campaña',d.campaigns.map(function(c){return '<option value="'+safe(c.id)+'"'+(c.id===segState.campaign?' selected':'')+'>'+safe(c.name+(c.status==='active'?' · activa':' · borrador'))+'</option>';}).join(''),' onchange="INVENTA_MGMT.segmentCampaign()"')
   +segSelect('segCycle','Recuento','<option value="1"'+(segState.cycle!=='2'?' selected':'')+'>Primer recuento</option><option value="2"'+(segState.cycle==='2'?' selected':'')+'>Segundo recuento (ciego, otras personas)</option>',' onchange="INVENTA_MGMT.segmentCampaign()"')
   +'<datalist id="segLocations">'+d.locations.map(function(l){return '<option value="'+safe(l.code)+'"></option>';}).join('')+'</datalist>'

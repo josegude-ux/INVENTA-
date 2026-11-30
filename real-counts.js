@@ -16,6 +16,8 @@ var view='aisles',aisleSel='',current='',article=null,notes=[],calc=['','','',''
 var search={q:'',loading:false,error:'',list:[]},searchSerial=0,searchTimer=null;
 /* 0.32.9 · Artículos ya leídos de cada ubicación (por asignación) y aviso de ubicación completa. */
 var known={},notice='';
+/* 0.35.2 · Campaña activa visible para el operario (RLS: solo la activa); null = no hay inventario abierto. */
+var activeCampaign=undefined;
 /* 0.32.10 · Desplegable de palés: abierto si el artículo ya se contó con palés en este móvil o si se abre a mano. */
 var palletOpen=false;
 function m(){return root.INVENTA_MGMT;}
@@ -142,12 +144,23 @@ function aislesHtml(){
  var list=sortedAssignments(),groups=[],seen={};
  list.forEach(function(a){var k=aisleOf(a.location_code);if(!seen[k]){seen[k]={key:k,items:[]};groups.push(seen[k]);}seen[k].items.push(a);});
  var html=segments.map(tramoCard).join('')+searchBox();
- if(!list.length)return html+'<div class="vis-empty">No tienes ubicaciones asignadas en una campaña activa. Pide a Supervisión que te asigne un tramo.</div>';
+ if(!list.length)return html.replace(searchBox(),'')+noWorkHtml();
  html+='<p class="vis-help">Selecciona el pasillo que vas a contar.</p>';
  return html+groups.map(function(g){
   var done=g.items.filter(isDone).length,other=g.key==='OTROS';
   return item('INVENTA_REAL.aisle('+js(g.key)+')',other?icon('plus'):esc(g.key),other?'Otras ubicaciones':'Pasillo '+esc(g.key),esc(g.items.length+(g.items.length===1?' ubicación':' ubicaciones')+' · '+done+(done===1?' contada':' contadas')),done===g.items.length?'real-done':'');
  }).join('');
+}
+/* 0.35.2 · Sin trabajo: sin inventario abierto, o abierto pero sin ubicaciones para esta cuenta.
+   Avisa de lo que queda en el móvil (pendiente de enviar o rechazado) para que no se pierda. */
+function noWorkHtml(){
+ var uid=m().getUserId(),pend=(pendingCount()||[]).length,rej=uid?readRejected(uid).length:0;
+ var title=activeCampaign===null?'No hay ningún inventario abierto':'No tienes ubicaciones asignadas';
+ var text=activeCampaign===null?'Cuando Supervisión abra el inventario y te asigne un tramo, aparecerá aquí.':'Hay un inventario abierto'+(activeCampaign&&activeCampaign.name?' («'+activeCampaign.name+'»)':'')+', pero todavía no te han asignado ubicaciones. Pide a Supervisión que te asigne un tramo.';
+ return '<section class="vis-card real-nowork" role="status"><h2>'+icon('list-checks',22)+' '+esc(title)+'</h2><p class="vis-help">'+esc(text)+'</p>'
+  +(pend?'<p class="real-nowork-warn">'+esc(pend+(pend===1?' recuento sigue':' recuentos siguen')+' en este móvil sin enviar. Pulsa «Sincronizar y comprobar servidor».')+'</p>':'')
+  +(rej?'<p class="real-nowork-warn">'+esc(rej+(rej===1?' recuento rechazado por el servidor: revísalo arriba.':' recuentos rechazados por el servidor: revísalos arriba.'))+'</p>':'')
+  +'<button type="button" class="vis-button-primary" onclick="INVENTA_REAL.reload()">'+icon('refresh-cw')+' Actualizar</button></section>';
 }
 /* ── Pantalla 2 · ubicaciones del pasillo ── */
 function locationsHtml(){
@@ -323,10 +336,11 @@ async function reload(){
   var data=await Promise.all([
    m().realApi('assignments','select=*,campaigns!inner(name,status)&campaigns.status=eq.active&active=eq.true&operator_id=eq.'+encodeURIComponent(uid)+'&order=created_at.desc&limit=500'),
    m().realApi('counts','select=*&order=created_at.desc,id.desc&limit=100'),
-   m().realApi('rpc/my_segments','','GET').catch(function(){return [];})
+   m().realApi('rpc/my_segments','','GET').catch(function(){return [];}),
+   m().realApi('campaigns','select=id,name&status=eq.active&limit=1').catch(function(){return null;})
   ]);
   if(ticket!==serial||uid!==m().getUserId())return;
-  assignments=data[0];counts=data[1];segments=Array.isArray(data[2])?data[2]:[];lastRead=new Date().toLocaleString('es-ES');message='Lectura actualizada.';
+  assignments=data[0];counts=data[1];segments=Array.isArray(data[2])?data[2]:[];activeCampaign=Array.isArray(data[3])?(data[3][0]||null):undefined;lastRead=new Date().toLocaleString('es-ES');message='Lectura actualizada.';
   if(current&&!byId(current)){current='';article=null;notes=[];view='aisles';}
   if(view==='count')readCalc();
   draw();
@@ -462,7 +476,7 @@ root.INVENTA_REAL={
  articles:loadArticles,choose:choose,other:other,pallets:function(open){palletOpen=!!open;return palletOpen;},palletsOpen:function(){return palletOpen;},zeroPending:zeroPending,state:function(id){var a=byId(id);return a?locationState(a):null;},searchProducts:searchProducts,pickProduct:pickProduct,scanArticle:scanArticle,scannedArticle:scannedArticle,discard:discard,rejected:function(){var u=m().getUserId();return u?readRejected(u):[];},back:back,aisle:openAisle,location:openLocation,findLocation:findLocation,pick:pick,scan:scan,scanned:scanned,
  addPallet:addPallet,addLoose:addLoose,remove:removeNote,handover:handover,isBusy:function(){return busy;},
  leave:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';},
- open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;known={};notice='';lastRead='';diagnostic='';view='aisles';search={q:'',loading:false,error:'',list:[]};aisleSel='';current='';article=null;notes=[];draw();return reload();},
+ open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;known={};notice='';activeCampaign=undefined;lastRead='';diagnostic='';view='aisles';search={q:'',loading:false,error:'',list:[]};aisleSel='';current='';article=null;notes=[];draw();return reload();},
  close:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';go('home');},
  reload:reload,sync:sync,diagnose:diagnose,save:save,flush:flush,payloadEqual:payloadEqual,aisleOf:aisleOf,parse:parse};
 root.addEventListener('online',function(){if(m().isAuthenticated())sync();});
