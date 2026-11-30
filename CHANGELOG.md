@@ -6,6 +6,11 @@
 - Se añade la comprobación parcial R1–R5, ya hecha (solo lectura, CP100-023). Los pasos H02–H16 no cambian.
 - Se fusiona el main actual en la rama. Nueva prueba `tests/homologacion-guion.test.cjs`. Pruebas: laboratorio de tramos 118 OK + ensayo H02–H16 + reversión 7/7 (PostgreSQL 16 desechable), interfaz 262/262.
 
+## Sin cambio de versión · 2026-11-30 · registro de la migración de referencias aplicada (línea 100)
+
+- `inventa_referencias_ubicacion` se aplicó en el Supabase unificado el 30/11/2026 con AUTORIZO, como versión `20261130102022`. El archivo pasa de `visura-unificado-pendiente/20261130110000_…` a `visura-unificado/20261130102022_inventa_referencias_ubicacion.sql`, con el mismo contenido (MD5 a10780a9…).
+- La huella de las 3 funciones del servidor coincide con la del laboratorio (9a8629f5…). La app 0.32.5 no cambia.
+
 ## 0.32.5 · 2026-11-30 · PROGRAMADO (rama lab/100-referencias-ubicacion-20261130, línea 100)
 
 - **Recuento ciego = referencias sin existencias** (definición del usuario, 30/11): al elegir, buscar o escanear una ubicación, Mis recuentos muestra las referencias que BC tiene en ella (código, descripción, unidad y lote) y marca las ya contadas en el ciclo. **Nunca muestra existencias.** Al pulsar una referencia se rellenan el artículo y el lote; se puede escribir otra que no esté en la lista.

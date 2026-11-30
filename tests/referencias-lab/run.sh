@@ -12,7 +12,7 @@ for m in 20261118004914_visura_acceso_comun 20261118005010_inventa_estructura_un
          20261118083051_inventa_retirada_f2 20261118221403_inventa_tramos; do
  mig "$ROOT/supabase/visura-unificado/$m.sql"
 done
-mig "$ROOT/supabase/visura-unificado-pendiente/20261130110000_inventa_referencias_ubicacion.sql"
+mig "$ROOT/supabase/visura-unificado/20261130102022_inventa_referencias_ubicacion.sql"
 run "$ROOT/tests/tramos-lab/010_fixtures.sql"
 run "$LAB/010_referencias_tests.sql" 2>&1 | grep -E 'OK:|FALLO|ERROR|REFERENCIAS|▶'
 bash "$LAB/020_reversion.sh"
