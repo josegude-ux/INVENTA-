@@ -1,5 +1,14 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.32.8 · 2026-11-30 · PROGRAMADO (rama lab/100-otro-articulo-20261130, línea 100)
+
+- **«Otro artículo» busca en el catálogo:** sustituye a la ventana del navegador. Se busca por código, descripción o código de barras (consultas `products` y `barcodes`, solo lectura, 20 resultados como máximo) o se escanea el artículo (escáner en modo `realart`). Solo se puede contar un artículo que exista en el catálogo; sin conexión no se puede contar otro artículo. El texto de búsqueda se limpia para que no altere el filtro del servidor.
+- **La cola aparta los rechazos permanentes:** si el servidor rechaza un recuento por un artículo o dato inexistente o no válido (`23503`, `23514`, `22P02`), ese recuento sale de la cola, se guarda en «Rechazados por el servidor» con el motivo y el resto sigue enviándose. Nunca se borra solo: el usuario lo descarta tras confirmarlo. Mientras haya rechazados, no se hace el relevo. Los errores pasajeros, como no tener conexión, siguen en la cola como antes.
+- **Datos del palé recordados por artículo:** cajas/base, alturas y uds/caja del último palé añadido se guardan solo en este móvil. Al volver a ese artículo aparecen ya rellenos y solo hay que escribir los palés.
+- Comprobado en el servidor, solo estructura: cualquier cuenta habilitada puede leer el catálogo (`products_read`), y los 2070 artículos de la importación BC vigente existen en `products`. Sin cambios en Supabase.
+- Corrección: tras sincronizar ya no se pierde el aviso de recuentos rechazados.
+- Pruebas: nueva `tests/otro-articulo.test.cjs` (9) y se adapta `recuento-consulta`. Interfaz 295/295.
+
 ## 0.32.7 · 2026-11-30 · PROGRAMADO (rama lab/100-recuento-consulta-20261130, línea 100)
 
 - **Mis recuentos sigue el mismo recorrido y estilo que la consulta:** pasillos → ubicaciones del pasillo → ficha de la ubicación con sus artículos como tarjetas → recuento del artículo. Cada nivel indica qué está contado y qué está pendiente, y tiene «Volver». «Mi tramo» lleva a la siguiente ubicación pendiente.

@@ -1,6 +1,7 @@
 /* INVENTA: authenticated counts, individual or in pair («Mi tramo»). Demo data never enters this queue.
    Pair rule: one phone, one count. The author of each entry is whoever has the session open;
    the server fills in the partner from the active tramo. Relevo = send pending, the other person signs in.
+   0.32.8 · «Otro artículo» searches the catalogue; permanent server rejections are set aside; pallet data remembered per article.
    0.32.7 · Same route and look as the consultation: pasillo → ubicación → artículo → recuento.
    No lot field, no BC stock, pallet calculator by notes («apuntes») with a running total. */
 (function(root){
@@ -9,6 +10,8 @@ var visible=false,busy=false,serial=0,assignments=[],counts=[],segments=[],messa
 var articles=null,articleSerial=0;
 /* Navigation and the count in progress (memory only; the queue is what persists). */
 var view='aisles',aisleSel='',current='',article=null,notes=[],calc=['','','',''],loose='';
+/* 0.32.8 · «Otro artículo»: búsqueda en el catálogo (solo lectura). */
+var search={q:'',loading:false,error:'',list:[]},searchSerial=0,searchTimer=null;
 function m(){return root.INVENTA_MGMT;}
 function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function js(x){return esc(JSON.stringify(String(x==null?'':x)));}
@@ -16,6 +19,16 @@ function value(id){var el=document.getElementById(id);return el?String(el.value=
 function key(uid){return 'inventa-count-outbox-v1:'+uid;}
 function read(uid){var rows=JSON.parse(localStorage.getItem(key(uid))||'[]');if(!Array.isArray(rows))throw Error('Cola local dañada; conserva los datos y contacta con Administración.');return rows;}
 function write(uid,rows){localStorage.setItem(key(uid),JSON.stringify(rows));}
+/* 0.32.8 · Apuntes que el servidor rechaza para siempre (artículo inexistente, dato no válido): se apartan
+   para que no bloqueen la cola y el usuario decide. Nunca se borran solos. */
+function rkey(uid){return 'inventa-count-rejected-v1:'+uid;}
+function readRejected(uid){try{var r=JSON.parse(localStorage.getItem(rkey(uid))||'[]');return Array.isArray(r)?r:[];}catch(e){return [];}}
+function writeRejected(uid,rows){localStorage.setItem(rkey(uid),JSON.stringify(rows));}
+function permanent(e){return !!e&&(e.kind==='reference'||e.kind==='invalid');}
+/* 0.32.8 · Datos del palé recordados por artículo, solo en este móvil. */
+function pkey(uid){return 'inventa-pallet-v1:'+uid;}
+function palletMemory(){var uid=m().getUserId();if(!uid)return {};try{var x=JSON.parse(localStorage.getItem(pkey(uid))||'{}');return x&&typeof x==='object'&&!Array.isArray(x)?x:{};}catch(e){return {};}}
+function rememberPallet(product,f){var uid=m().getUserId();if(!uid||!product)return;try{var x=palletMemory();x[product]=f.slice(1,4);localStorage.setItem(pkey(uid),JSON.stringify(x));}catch(e){}}
 function canonical(x){if(Array.isArray(x))return x.map(canonical);if(x&&typeof x==='object'){var out={};Object.keys(x).sort().forEach(function(k){out[k]=canonical(x[k]);});return out;}return x;}
 function payloadEqual(a,b){
  return ['campaign_id','location_code','product_code','lot','quantity','actor_id','previous_id','correction_reason','client_mutation_id'].every(function(k){return (a[k]??null)===(b[k]??null);})&&JSON.stringify(canonical(a.entries))===JSON.stringify(canonical(b.entries));
@@ -32,12 +45,17 @@ async function flush(){
   try{
    await m().refreshProfile();
    if(!m().isAuthenticated()||m().getUserId()!==uid)throw Error('Cuenta no habilitada. La cola se conserva en este dispositivo.');
-   var batch=read(uid);
+   var batch=read(uid),rejected=0;
    for(var item of batch){
     if(m().getUserId()!==uid)throw Error('La sesión cambió; envío detenido.');
     var body=item.body;
     try{await m().realApi('counts','', 'POST',body);}
     catch(e){
+     if(permanent(e)){
+      // Never retried and never dropped: moved aside with the reason so the rest of the queue goes on.
+      var r=readRejected(uid);r.push({body:body,queued_at:item.queued_at,rejected_at:new Date().toISOString(),reason:e.message,kind:e.kind});writeRejected(uid,r);
+      write(uid,read(uid).filter(function(x){return x.body.client_mutation_id!==body.client_mutation_id;}));rejected++;continue;
+     }
      // A lost response can mean the server already committed. Confirm exact identity and payload.
      if(e.status!==409)throw e;
      var saved=await m().realApi('counts','select=*&client_mutation_id=eq.'+encodeURIComponent(body.client_mutation_id));
@@ -45,7 +63,7 @@ async function flush(){
     }
     write(uid,read(uid).filter(function(x){return x.body.client_mutation_id!==body.client_mutation_id;}));
    }
-   message='Envíos confirmados por el servidor.';
+   message=rejected?rejected+(rejected===1?' recuento rechazado por el servidor; revísalo en «Rechazados».':' recuentos rechazados por el servidor; revísalos en «Rechazados».'):'Envíos confirmados por el servidor.';
   }finally{busy=false;}
  };
  if(root.navigator&&root.navigator.locks)return root.navigator.locks.request('inventa-count-sync:'+uid,run);
@@ -94,6 +112,11 @@ function backButton(label){return '<button type="button" class="vis-button-secon
 function searchBox(){
  return '<button type="button" class="vis-button-primary real-scan" onclick="INVENTA_REAL.scan()">'+icon('scan-barcode')+' Escanear ubicación</button>'
   +'<div class="real-field vis-field"><label for="realFindLoc">Buscar ubicación</label><input id="realFindLoc" class="real-field-control vis-control" autocomplete="off" autocapitalize="characters" enterkeyhint="search" placeholder="Código de ubicación, p. ej. K00-P02" oninput="INVENTA_REAL.findLocation(false)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();INVENTA_REAL.findLocation(true);}"></div>';
+}
+function rejectedCard(){
+ var uid=m().getUserId(),r=uid?readRejected(uid):[];if(!r.length)return '';
+ return '<section class="vis-card real-rejected" role="alert"><h2>'+icon('triangle-alert')+' Rechazados por el servidor ('+r.length+')</h2><p class="vis-help">No se han guardado. Vuelve a contar el artículo correcto y después descarta el apunte rechazado.</p>'
+  +r.map(function(x,i){var b=x.body||{};return '<div class="real-note"><span class="real-note-text"><strong>'+esc(b.location_code+' · '+b.product_code+' · '+fmt(Number(b.quantity)))+'</strong><br><small>'+esc(x.reason||'Rechazado')+'</small></span><button type="button" class="vis-button-secondary real-discard" onclick="INVENTA_REAL.discard('+i+')">Descartar</button></div>';}).join('')+'</section>';
 }
 function syncCard(){
  var chevron=homeIcon('chevron-down'),refresh=homeIcon('refresh-cw');
@@ -153,6 +176,54 @@ function locationHtml(){
   +'<div id="realArticles" class="real-articles vis-stack" aria-live="polite">'+articlesHtml()+'</div>'
   +(next?'<button type="button" class="vis-button-primary" onclick="INVENTA_REAL.location('+js(next.id)+')">'+icon('arrow-right')+' '+esc('Siguiente ubicación · '+next.location_code)+'</button>':'');
 }
+function otherHtml(){
+ var a=currentAssignment();if(!a)return backButton('Volver')+'<div class="vis-empty">Elige primero una ubicación.</div>';
+ return backButton('Volver a '+a.location_code)
+  +'<div class="vis-card"><h2>'+icon('search')+' Otro artículo en '+esc(a.location_code)+'</h2><p class="vis-help">Busca en el catálogo por código, descripción o código de barras. Solo se pueden contar artículos que existen en el catálogo.</p></div>'
+  +'<button type="button" class="vis-button-primary real-scan" onclick="INVENTA_REAL.scanArticle()">'+icon('scan-barcode')+' Escanear artículo</button>'
+  +'<div class="real-field vis-field"><label for="realProdSearch">Buscar artículo</label><input id="realProdSearch" class="real-field-control vis-control" autocomplete="off" enterkeyhint="search" placeholder="Código, descripción o código de barras" value="'+esc(search.q)+'" oninput="INVENTA_REAL.searchProducts(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();INVENTA_REAL.searchProducts(this.value,true);}"></div>'
+  +'<div id="realProdResults" class="vis-stack" aria-live="polite">'+resultsHtml()+'</div>';
+}
+function resultsHtml(){
+ if(search.loading)return '<p class="vis-help">Buscando en el catálogo…</p>';
+ if(search.error)return '<p class="vis-help" role="alert">'+esc(search.error)+'</p>';
+ if(cleanQuery(search.q).length<2)return '<p class="vis-help">Escribe al menos 2 caracteres.</p>';
+ if(!search.list.length)return '<div class="vis-empty">No hay ningún artículo del catálogo con «'+esc(search.q)+'». Revisa el código; si el artículo es nuevo, avisa a Administración.</div>';
+ return search.list.map(function(p,i){return item('INVENTA_REAL.pickProduct('+i+')',icon('package',24),esc(p.description||p.code),esc(p.code)+(p.unit?' · '+esc(p.unit):''));}).join('')+(search.list.length>=20?'<p class="vis-help">Se muestran los 20 primeros. Afina la búsqueda.</p>':'');
+}
+function drawResults(){var el=document.getElementById('realProdResults');if(el)el.innerHTML=resultsHtml();}
+/* Texto seguro para el filtro de PostgREST: sin comas, paréntesis ni comodines propios. */
+function cleanQuery(q){return String(q||'').trim().replace(/[^0-9A-Za-zÀ-ÿ\s._\/-]/g,'').replace(/\s+/g,' ').slice(0,60);}
+async function runSearch(q){
+ var ticket=++searchSerial,c=cleanQuery(q);search={q:q,loading:true,error:'',list:[]};drawResults();
+ try{
+  var like=encodeURIComponent('*'+c.replace(/ /g,'*')+'*'),exact=encodeURIComponent(c);
+  var r=await Promise.all([
+   m().realApi('products','select=code,description,unit&or=(code.ilike.'+like+',description.ilike.'+like+',barcode.eq.'+exact+')&order=code.asc&limit=20'),
+   m().realApi('barcodes','select=product_code&code=eq.'+exact+'&limit=5').catch(function(){return [];})
+  ]);
+  var list=Array.isArray(r[0])?r[0]:[],extra=(Array.isArray(r[1])?r[1]:[]).map(function(b){return b.product_code;}).filter(function(code){return !list.some(function(p){return p.code===code;});});
+  if(extra.length){var more=await m().realApi('products','select=code,description,unit&code=in.('+extra.map(function(x){return encodeURIComponent('"'+String(x).replace(/"/g,'')+'"');}).join(',')+')');if(Array.isArray(more))list=more.concat(list);}
+  if(ticket!==searchSerial)return null;
+  var up=c.toUpperCase();list.sort(function(a,b){return (String(b.code).toUpperCase()===up)-(String(a.code).toUpperCase()===up);});
+  search={q:q,loading:false,error:'',list:list.slice(0,20)};
+ }catch(e){if(ticket!==searchSerial)return null;search={q:q,loading:false,error:'No se pudo buscar en el catálogo: '+(e&&e.message||'error de conexión')+'. Sin catálogo no se puede contar otro artículo.',list:[]};}
+ drawResults();return search.list;
+}
+function searchProducts(q,now){
+ q=String(q==null?'':q);if(searchTimer){clearTimeout(searchTimer);searchTimer=null;}
+ if(cleanQuery(q).length<2){searchSerial++;search={q:q,loading:false,error:'',list:[]};drawResults();return Promise.resolve([]);}
+ if(now||typeof setTimeout!=='function')return runSearch(q);
+ return new Promise(function(res){searchTimer=setTimeout(function(){searchTimer=null;res(runSearch(q));},300);});
+}
+function pickProduct(i){var p=search.list[i];if(!p)return false;return startCount({product_code:p.code,description:p.description||'',unit:p.unit||''});}
+async function scannedArticle(raw){
+ view='other';
+ var list=await runSearch(String(raw||'').trim());
+ if(list&&list.length){var up=cleanQuery(raw).toUpperCase(),hit=list.length===1?0:list.findIndex(function(p){return String(p.code).toUpperCase()===up;});if(hit>=0)return pickProduct(hit);}
+ draw();return false;
+}
+function scanArticle(){if(typeof root.openScanner==='function')root.openScanner('realart');else{var el=document.getElementById('realProdSearch');if(el&&el.focus)el.focus();}}
 function nextLocation(a){var list=sortedAssignments(),i=list.findIndex(function(x){return x.id===a.id;});for(var j=i+1;j<list.length;j++)if(!locationCounted(list[j]))return list[j];return null;}
 /* ── Pantalla 4 · recuento del artículo: apuntes de palés y sueltas con total ── */
 function total(){return round3(notes.reduce(function(s,n){return s+n.quantity;},0));}
@@ -185,9 +256,9 @@ function saveLabel(){var unit=article&&article.unit||'UD';return notes.length?'G
 /* ── Dibujo ── */
 function draw(){
  if(!visible)return;
- var body=view==='count'?countHtml():view==='location'?locationHtml():view==='locations'?locationsHtml():aislesHtml();
+ var body=view==='other'?otherHtml():view==='count'?countHtml():view==='location'?locationHtml():view==='locations'?locationsHtml():aislesHtml();
  var html='<div class="real-counts-view vis-stack"><div class="real-counts-intro vis-title"><h1>Mis recuentos</h1><p>'+esc(m().profile.display_name)+' · Stock teórico oculto</p><span class="real-counts-chip vis-chip">'+(isPair()?'CUENTA REAL · RECUENTO EN PAREJA':'CUENTA REAL · RECUENTO INDIVIDUAL')+'</span></div>'
-  +(view==='aisles'?'':'<p id="realSyncStatus" class="real-sync-mini vis-help" role="status" aria-live="polite"></p>')+body+(view==='aisles'?syncCard():'')+'</div>';
+  +(view==='aisles'?'':'<p id="realSyncStatus" class="real-sync-mini vis-help" role="status" aria-live="polite"></p>')+(view==='aisles'?rejectedCard():'')+body+(view==='aisles'?syncCard():'')+'</div>';
  var foot=view==='count'
   ?'<button type="button" class="real-counts-save real-counts-primary vis-button-primary" onclick="INVENTA_REAL.save()"'+(notes.length?'':' aria-disabled="true"')+'>'+icon('check')+' '+esc(saveLabel())+'</button>'
   :'<button class="back" onclick="INVENTA_REAL.close()">'+icon('arrow-left')+' Menú principal</button>';
@@ -252,15 +323,15 @@ function openLocation(id){
  if(current!==id){articles=null;}
  current=id;aisleSel=aisleOf(a.location_code);article=null;notes=[];go2('location');loadArticles();return true;
 }
-function startCount(p){article={product_code:p.product_code,description:p.description||'',unit:p.unit||''};notes=[];calc=['','','',''];loose='';message='Cuenta '+p.product_code+' y añade los apuntes.';go2('count');return true;}
-function choose(i){var p=articles&&articles.list[i];if(!p)return false;return startCount(p);}
-function other(){
- var code=root.prompt?root.prompt('Código del artículo (del catálogo):',''):'';
- code=String(code||'').trim().toUpperCase();if(!code)return false;
- return startCount({product_code:code,description:'',unit:''});
+function startCount(p){
+ article={product_code:p.product_code,description:p.description||'',unit:p.unit||''};notes=[];loose='';
+ var mem=palletMemory()[p.product_code];calc=Array.isArray(mem)&&mem.length===3?[''].concat(mem.map(String)):['','','',''];
+ message='Cuenta '+p.product_code+' y añade los apuntes.'+(Array.isArray(mem)?' Datos del palé recordados de la última vez.':'');go2('count');return true;
 }
+function choose(i){var p=articles&&articles.list[i];if(!p)return false;return startCount(p);}
+function other(){if(!currentAssignment())return false;search={q:'',loading:false,error:'',list:[]};go2('other');return true;}
 function back(){
- if(view==='count'){article=null;notes=[];go2('location');return;}
+ if(view==='count'||view==='other'){article=null;notes=[];go2('location');return;}
  if(view==='location'){go2('locations');return;}
  go2('aisles');
 }
@@ -286,7 +357,7 @@ function addPallet(){
  if(f.some(function(x){return !Number.isFinite(x);})){message='Rellena los 4 datos del palé con números (coma o punto para decimales).';status();return false;}
  if(f.some(function(x){return x<=0;})){message='Los datos del palé deben ser mayores que cero.';status();return false;}
  var q=round3(f.reduce(function(a,b){return a*b;},1));
- notes.push({type:'pallet',factors:f,quantity:q});calc[0]='';message='Añadidos '+fmt(q)+' en palés.';draw();return true;
+ notes.push({type:'pallet',factors:f,quantity:q});rememberPallet(article&&article.product_code,f);calc[0]='';message='Añadidos '+fmt(q)+' en palés.';draw();return true;
 }
 function addLoose(){
  readCalc();var q=parse(loose);
@@ -294,12 +365,18 @@ function addLoose(){
  notes.push({type:'units',quantity:round3(q)});loose='';message='Añadidas '+fmt(q)+' sueltas.';draw();return true;
 }
 function removeNote(i){if(!notes[i])return false;readCalc();notes.splice(i,1);message='Apunte quitado.';draw();return true;}
+function discard(i){
+ var uid=m().getUserId();if(!uid)return false;var r=readRejected(uid),x=r[i];if(!x)return false;
+ var b=x.body||{};if(root.confirm&&!root.confirm('¿Descartar el recuento rechazado de '+b.product_code+' en '+b.location_code+'? No se ha guardado en el servidor.'))return false;
+ r.splice(i,1);writeRejected(uid,r);message='Recuento rechazado descartado.';draw();return true;
+}
 async function handover(){
  try{
   var uid=m().getUserId();if(!uid)throw Error('No hay sesión abierta.');
   var pair=segments.find(function(s){return s.partner_id;});if(!pair)throw Error('Este tramo no es en pareja.');
   await flush();
   if(read(uid).length)throw Error('Quedan apuntes sin confirmar; el relevo se hace cuando todo esté enviado.');
+  if(readRejected(uid).length)throw Error('Hay recuentos rechazados por el servidor; revísalos antes del relevo.');
   message='Relevo: '+(pair.partner_name||'tu pareja')+' debe iniciar sesión en este móvil.';
   visible=false;serial++;segments=[];assignments=[];counts=[];
   await m().logout();
@@ -311,7 +388,7 @@ function failText(e,prefix){
  var kept=n?' '+n+(n===1?' apunte sigue guardado':' apuntes siguen guardados')+' en este móvil.':'';
  return e&&e.kind==='session_expired'?e.message+kept:(prefix||'')+(e&&e.message||'Error desconocido.')+(e&&e.kind==='network'?kept:'');
 }
-async function sync(){try{await flush();await reload();}catch(e){message=failText(e,'Pendiente: ');status();}}
+async function sync(){try{await flush();var note=message;await reload();if(/rechazad/.test(note)){message=note;status();}}catch(e){message=failText(e,'Pendiente: ');status();}}
 async function save(){
  try{
   if(busy)return false;
@@ -334,10 +411,10 @@ async function save(){
 }
 root.INVENTA_REAL={
  total:drawCalc,calc:drawCalc,totalValue:total,notes:function(){return JSON.parse(JSON.stringify(notes));},view:function(){return view;},
- articles:loadArticles,choose:choose,other:other,back:back,aisle:openAisle,location:openLocation,findLocation:findLocation,pick:pick,scan:scan,scanned:scanned,
+ articles:loadArticles,choose:choose,other:other,searchProducts:searchProducts,pickProduct:pickProduct,scanArticle:scanArticle,scannedArticle:scannedArticle,discard:discard,rejected:function(){var u=m().getUserId();return u?readRejected(u):[];},back:back,aisle:openAisle,location:openLocation,findLocation:findLocation,pick:pick,scan:scan,scanned:scanned,
  addPallet:addPallet,addLoose:addLoose,remove:removeNote,handover:handover,isBusy:function(){return busy;},
  leave:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';},
- open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;lastRead='';diagnostic='';view='aisles';aisleSel='';current='';article=null;notes=[];draw();return reload();},
+ open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;lastRead='';diagnostic='';view='aisles';search={q:'',loading:false,error:'',list:[]};aisleSel='';current='';article=null;notes=[];draw();return reload();},
  close:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';go('home');},
  reload:reload,sync:sync,diagnose:diagnose,save:save,flush:flush,payloadEqual:payloadEqual,aisleOf:aisleOf,parse:parse};
 root.addEventListener('online',function(){if(m().isAuthenticated())sync();});
