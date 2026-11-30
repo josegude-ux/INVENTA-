@@ -1,5 +1,23 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.36.0 · 2026-12-01 · PROGRAMADO (rama lab/100-preparar-inventario-20261201, línea 100)
+
+- **Gestión → «Preparar inventario»**, solo para Administración (maqueta B aprobada, todo en una pantalla). En cuatro secciones: Campaña (nombre y tipo), Qué contar (pasillos, con cuántas ubicaciones habilitadas tiene cada uno), Quién cuenta (personas y parejas opcionales) y el **reparto** calculado. Un único botón «Abrir inventario y asignar N tramos» crea la campaña en borrador, la abre y asigna los tramos con `preview_segment`/`assign_segment`, comprobando que el servidor calcula las mismas ubicaciones.
+  - Si no se puede abrir la campaña, lo dice y no asigna tramos.
+  - Si falla algún tramo, la campaña queda abierta y se indica cuál falta, para asignarlo en «Tramos».
+  - Si ya hay una campaña activa no deja preparar otra.
+- **Reparto (`prepare-plan.js`, INVENTA_PLAN, cálculo puro):**
+  - Usa la misma clave de orden y las mismas reglas que el servidor: dentro de un rango solo entran ubicaciones habilitadas del mismo formato.
+  - Cada pasillo va en su propio tramo y se corta donde hay una ubicación que no se cuenta.
+  - Cuotas equilibradas: cada pareja cuenta como un grupo y las cantidades difieren como mucho en 1.
+  - Avisa cuando un tramo «corta un pasillo».
+- **Resumen:** en los pasos guiados, el paso 1 lleva a Administración a «Preparar inventario».
+- Sin cambios en Supabase.
+- **Pruebas:**
+  - Laboratorio `tests/preparar-lab` en PostgreSQL desechable, con pasillo no elegido, ubicación deshabilitada, otro formato y pareja. Asigna seguidos los 9 tramos del reparto y en cada uno coincide la huella de ubicaciones con el servidor (184 ubicaciones, ninguna repetida). Repetir un tramo lo rechaza el servidor.
+  - Paso nuevo en la CI con PostgreSQL 17.
+  - Interfaz: nueva `tests/preparar-inventario.test.cjs` (8). El recuento de scripts publicados pasa a 9. Total 341/341.
+
 ## 0.35.2 · 2026-11-30 · PROGRAMADO (rama lab/100-sin-campana-20261130, línea 100)
 
 - **Mis recuentos sin trabajo.** En lugar de una lista vacía, el operario ve un aviso claro con el botón «Actualizar». Hay dos casos:

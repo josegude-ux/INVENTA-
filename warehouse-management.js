@@ -188,7 +188,7 @@ function tabs(){return [
  ['snapshot','Existencias BC'],
  ['movements','Movimientos'],
  ['history','Auditoría']
- ].concat(isAdmin()?[['fixed','Posiciones fijas'],['users','Usuarios y permisos']]:[]).map(function(pair){
+ ].concat(isAdmin()?[['prepare','Preparar inventario'],['fixed','Posiciones fijas'],['users','Usuarios y permisos']]:[]).map(function(pair){
   return '<button class="management-tab" type="button" id="management-tab-'+pair[0]+'" role="tab" aria-controls="managementPanel" aria-selected="'+(section===pair[0]?'true':'false')+'" onclick="INVENTA_MGMT.open(\''+pair[0]+'\')"><span>'+pair[1]+'</span></button>';
  }).join('');}
 function shell(body){
@@ -280,6 +280,7 @@ async function dataFor(tab){
   return {rows:rows,imports:await api('fixed_position_imports','select=*&order=imported_at.desc&limit=12')};
  }
  if(tab==='progress')return progressData();
+ if(tab==='prepare')return prepareData();
  if(tab==='campaigns')return {campaigns:await api('campaigns','select=*&order=created_at.desc&limit=100')};
  if(tab==='users'){var people=await api('rpc/admin_user_directory','', 'POST',{});people.forEach(function(p){permissionVersions[p.user_id]=p.version;});return {profiles:people};}
  if(tab==='assignments'){
@@ -376,6 +377,7 @@ function contentFor(tab,d){
    +mgmtButton('Guardar permisos','updateUser(\''+u.user_id+'\')',true)+'</div>'; })));
  }
  if(tab==='progress')return progressView(d);
+ if(tab==='prepare')return prepareView(d);
  if(tab==='assignments')return segmentsView(d);
  if(tab==='incidents'){
   return mgmtCard('Registrar incidencia',mgmtSelect('incCamp','Campaña',d.campaigns,'id','name')
@@ -569,13 +571,84 @@ function startSteps(d){
  var cs=d.campaigns||[],act=curr(cs),draft=cs.find(function(c){return c.status==='draft';});
  if(act&&d.activeHasSegments!==false)return '';
  var admin=isAdmin(),steps=[
-  {done:!!(act||draft),title:'Crear la campaña',text:draft&&!act?'Borrador listo: «'+draft.name+'».':admin?'En «Campañas», con su nombre y tipo.':'Lo hace Administración.',tab:'campaigns',go:'Ir a Campañas'},
+  {done:!!(act||draft),title:'Crear la campaña',text:draft&&!act?'Borrador listo: «'+draft.name+'».':admin?'Con «Preparar inventario» se crea, se abre y se reparten los tramos en un solo paso.':'Lo hace Administración.',tab:admin&&!draft?'prepare':'campaigns',go:admin&&!draft?'Preparar inventario':'Ir a Campañas'},
   {done:!!act,title:'Activarla',text:act?'Activa: «'+act.name+'».':admin?'En «Campañas», pulsa «Abrir campaña: …» en el borrador.':'Lo hace Administración.',tab:'campaigns',go:'Ir a Campañas'},
   {done:false,title:'Asignar tramos',text:act?'Reparte las ubicaciones entre las personas en «Tramos».':'Cuando la campaña esté activa.',tab:'assignments',go:'Ir a Tramos'}];
  var next=steps.findIndex(function(s){return !s.done;});
  return '<section class="vis-card start-steps" aria-label="Empezar un inventario"><h2>'+safe(act?'La campaña activa aún no tiene tramos':'No hay campaña activa')+'</h2><p class="vis-help">Los operarios no ven nada en «Mis recuentos» hasta completar estos pasos.</p><ol class="start-steps-list">'
   +steps.map(function(s,i){var cur=i===next;return '<li class="start-step'+(s.done?' start-step--done':cur?' start-step--current':'')+'"><span class="start-step-num" aria-hidden="true">'+(s.done?'✓':i+1)+'</span><span class="start-step-copy"><b>'+safe(s.title)+(s.done?' · hecho':'')+'</b><small>'+safe(s.text)+'</small></span>'
    +(cur&&(admin||s.tab==='assignments'||act)?'<button type="button" class="vis-button-'+(cur?'primary':'secondary')+' start-step-go" onclick="INVENTA_MGMT.open(\''+s.tab+'\')">'+safe(s.go)+'</button>':'')+'</li>';}).join('')+'</ol></section>';
+}
+/* ── 0.36.0 · Preparar inventario (solo Administración) ──
+   Crea la campaña, la abre y asigna todos los tramos en un paso, con el reparto que calcula INVENTA_PLAN
+   (mismo orden y mismas reglas que el servidor; comprobado en el laboratorio). Usa las funciones existentes:
+   POST/PATCH campaigns (RLS: solo Administración) y preview_segment/assign_segment. Sin cambios en Supabase. */
+var prepState={name:'',kind:'annual',aisles:null,people:[],pairs:{}};
+async function prepareData(){
+ if(!isAdmin())throw Error('Preparar inventario es solo para Administración.');
+ var r=await Promise.all([api('campaigns','select=id,name,status&status=eq.active&limit=1'),allConsultRows('locations','select=code,enabled&order=code'),
+  api('profiles','select=user_id,display_name,role,enabled&enabled=eq.true&order=display_name&limit=500')]);
+ var aisles=window.INVENTA_PLAN.aisles(r[1]);
+ if(!prepState.aisles){prepState.aisles={};aisles.forEach(function(a){if(a.key!=='OTROS')prepState.aisles[a.key]=true;});}
+ return {active:r[0][0]||null,locations:r[1],aisles:aisles,profiles:r[2]};
+}
+function prepName(id,d){var p=(d.profiles||[]).find(function(x){return x.user_id===id;});return p?(p.display_name||'Sin nombre'):'—';}
+function prepSection(n,title,body,done){return '<section class="vis-card prep-section"><h3><span class="prep-num'+(done?' prep-num--done':'')+'" aria-hidden="true">'+(done?'✓':n)+'</span>'+safe(title)+'</h3><div class="vis-stack">'+body+'</div></section>';}
+function prepPlan(d){return window.INVENTA_PLAN.plan({locations:d.locations,aisles:prepState.aisles,people:prepState.people,pairs:prepState.pairs});}
+function prepareView(d){
+ if(d.active)return mgmtCard('Preparar inventario','<div class="vis-empty">'+safe('Ya hay una campaña activa («'+d.active.name+'»). Ciérrala en «Campañas» antes de preparar otra: solo puede haber una abierta.')+'</div>'+mgmtButton('Ir a Campañas',"open('campaigns')",true));
+ var plan=prepPlan(d),sel=prepState.people,name=prepState.name.trim();
+ var s1='<div class="vis-field"><label for="prepName">Nombre</label><input class="vis-control" id="prepName" autocomplete="off" placeholder="Inventario anual 2026" value="'+safe(prepState.name)+'" oninput="INVENTA_MGMT.prepName(this.value)"></div>'
+  +'<div class="progress-filters">'+pChip('Inventario anual',"prepKind('annual')",prepState.kind==='annual')+pChip('Microrecuento',"prepKind('micro')",prepState.kind==='micro')+'</div>';
+ var s2='<div class="progress-filters">'+d.aisles.map(function(a){return pChip((a.key==='OTROS'?'Otras':a.key)+' · '+a.count,"prepAisle('"+safe(a.key)+"')",!!prepState.aisles[a.key]);}).join('')+'</div>'+small(plan.total+' ubicaciones habilitadas en los pasillos elegidos.');
+ var people=(d.profiles||[]).filter(function(p){return p.role!=='admin'||sel.indexOf(p.user_id)>=0;});
+ var s3='<div class="progress-filters">'+people.map(function(p){return pChip(p.display_name||'Sin nombre',"prepPerson('"+safe(p.user_id)+"')",sel.indexOf(p.user_id)>=0);}).join('')+'</div>'
+  +(sel.length>1?sel.map(function(id){var other=sel.filter(function(x){return x!==id;}),of=Object.keys(prepState.pairs).find(function(k){return prepState.pairs[k]===id;});
+   if(of)return '<p class="vis-help prep-pair">'+safe(prepName(id,d)+': en pareja con '+prepName(of,d)+'.')+'</p>';
+   return '<div class="vis-field prep-pair"><label for="prepPair_'+safe(id)+'">'+safe('Pareja de '+prepName(id,d))+'</label><select class="vis-control" id="prepPair_'+safe(id)+'" onchange="INVENTA_MGMT.prepPair(\''+safe(id)+'\',this.value)"><option value="">Sin pareja</option>'+other.map(function(o){return '<option value="'+safe(o)+'"'+(prepState.pairs[id]===o?' selected':'')+'>'+safe(prepName(o,d))+'</option>';}).join('')+'</select></div>';}).join(''):'')
+  +small(sel.length?plan.groups.length+(plan.groups.length===1?' grupo':' grupos')+' (cada pareja cuenta como uno).':'Elige quién va a contar.');
+ var s4=plan.segments.length?plan.perGroup.map(function(g){
+   var who=prepName(g.operator,d)+(g.partner?' + '+prepName(g.partner,d):''),cut=g.segments.some(function(s){return s.cutsAisle;});
+   return '<div class="vis-card prep-group"><span class="prep-group-copy"><strong>'+safe(who)+'</strong><small>'+safe(g.segments.map(function(s){return s.from===s.to?s.from:s.from+' → '+s.to;}).join(' · '))+'</small>'+(cut?pBadge('small','Corta un pasillo'):'')+'</span><span class="progress-item-num"><b>'+g.count+'</b><small>ubic.</small></span></div>';}).join('')
+  +small(plan.segments.length+(plan.segments.length===1?' tramo':' tramos')+' en orden de recorrido, lo más parecidos posible. Cada pasillo va en su propio tramo y se corta donde hay una ubicación que no se cuenta.')
+  :'<div class="vis-empty">Elige pasillos y personas para ver el reparto.</div>';
+ var ready=name&&plan.segments.length;
+ return mgmtCard('Preparar inventario','<p class="vis-help">Crea la campaña, la abre y reparte los tramos en un solo paso. Los cambios se pueden hacer después en «Tramos».</p>'
+  +prepSection(1,'Campaña',s1,!!name)+prepSection(2,'Qué contar',s2,plan.total>0)+prepSection(3,'Quién cuenta',s3,plan.groups.length>0)+prepSection(4,'Reparto',s4,false)
+  +'<div class="vis-card prep-summary"><b>Al pulsar «Abrir inventario»</b><ol><li>'+safe('Se crea «'+(name||'…')+'».')+'</li><li>Se abre (pasa a activa).</li><li>'+safe('Se asignan los '+plan.segments.length+' tramos.')+'</li></ol><small>Si falla algún tramo, la campaña queda abierta y se indica cuál falta para asignarlo en «Tramos».</small></div>'
+  +'<button type="button" class="vis-button-primary"'+(ready?'':' disabled')+' onclick="INVENTA_MGMT.prepRun()">'+safe(ready?'Abrir inventario y asignar '+plan.segments.length+(plan.segments.length===1?' tramo':' tramos'):'Completa nombre, pasillos y personas')+'</button>');
+}
+function prepNameSet(v){prepState.name=String(v==null?'':v).slice(0,120);}
+function prepKind(k){prepState.kind=k==='micro'?'micro':'annual';return render();}
+function prepAisle(k){prepState.aisles=prepState.aisles||{};prepState.aisles[k]=!prepState.aisles[k];return render();}
+function prepPerson(id){var i=prepState.people.indexOf(id);if(i>=0){prepState.people.splice(i,1);delete prepState.pairs[id];Object.keys(prepState.pairs).forEach(function(k){if(prepState.pairs[k]===id)delete prepState.pairs[k];});}else prepState.people.push(id);return render();}
+function prepPair(id,partner){
+ Object.keys(prepState.pairs).forEach(function(k){if(k===id||prepState.pairs[k]===id||(partner&&(k===partner||prepState.pairs[k]===partner)))delete prepState.pairs[k];});
+ if(partner&&partner!==id)prepState.pairs[id]=partner;return render();
+}
+async function prepRun(){
+ if(!isAdmin())return false;
+ var name=prepState.name.trim(),d,plan;
+ try{d=await prepareData();}catch(e){notice='No se ha podido guardar: '+e.message;return render();}
+ if(d.active){notice='No se ha podido guardar: ya hay una campaña activa («'+d.active.name+'»).';return render();}
+ plan=prepPlan(d);
+ if(!name){notice='No se ha podido guardar: escribe el nombre de la campaña.';return render();}
+ if(!plan.segments.length){notice='No se ha podido guardar: elige pasillos y personas.';return render();}
+ if(typeof confirm==='function'&&!confirm('¿Crear y abrir «'+name+'» y asignar '+plan.segments.length+' tramos ('+plan.total+' ubicaciones)?'))return false;
+ var created=null,done=0,failed=[];
+ return mutate(async function(){
+  var c=await api('campaigns','','POST',{name:name,kind:prepState.kind,status:'draft',created_by:getId()});created=Array.isArray(c)?c[0]:c;
+  if(!created||!created.id)throw Error('El servidor no devolvió la campaña creada.');
+  try{await api('campaigns','id=eq.'+encodeURIComponent(created.id),'PATCH',{status:'active',starts_at:new Date().toISOString()});}
+  catch(e){throw Error('Campaña «'+name+'» creada en borrador, pero no se pudo abrir: '+e.message+'. Ábrela en «Campañas».');}
+  for(var i=0;i<plan.segments.length;i++){var s=plan.segments[i];
+   try{var pv=await api('rpc/preview_segment','','POST',{p_campaign:created.id,p_from:s.from,p_to:s.to,p_cycle:1});
+    if(!pv||Number(pv.total)!==s.count)throw Error('el servidor calcula '+(pv&&pv.total)+' ubicaciones y el reparto '+s.count);
+    await api('rpc/assign_segment','','POST',{p_mutation_id:newMutationId(),p_campaign:created.id,p_from:s.from,p_to:s.to,p_cycle:1,p_operator:s.operator,p_partner:s.partner||null,p_fingerprint:pv.fingerprint});done++;}
+   catch(e){failed.push((s.from===s.to?s.from:s.from+'→'+s.to)+': '+e.message);}
+  }
+  prepState={name:'',kind:'annual',aisles:null,people:[],pairs:{}};progressInvalidate();
+ },function(){return 'Inventario «'+name+'» abierto: '+done+' de '+plan.segments.length+' tramos asignados ('+plan.total+' ubicaciones).'+(failed.length?' Faltan por asignar en «Tramos»: '+failed.join(' · '):'');});
 }
 function noCampaignCard(title,text){return mgmtCard(title,'<div class="vis-empty">'+safe(text)+'</div>'+mgmtButton('Ir a Campañas',"open('campaigns')",true));}
 /* ── 0.34.0 · Avance y diferencias (solo Supervisión y Administración) ──
@@ -1021,7 +1094,7 @@ async function importCSV(){
 }
 function newMovement(){mutate(function(){return api('movements','', 'POST',{campaign_id:required(val('moveCamp'),'campaña abierta'),source_location:required(val('moveSource'),'origen'),destination_location:required(val('moveDestination'),'destino'),product_code:required(val('moveProduct'),'artículo'),lot:'',quantity:qty(val('moveQty')),reason:required(val('moveReason'),'motivo'),actor_id:getId(),client_mutation_id:uuid()});},'Movimiento interno registrado sin escribir en BC.');}
 function updateUser(id){if(!isAdmin())return;if(id===getId()&&(!document.getElementById('enabled_'+id).checked||val('role_'+id)!=='admin')){notice='Para evitar bloquear el único administrador, no puedes quitarte el rol ni desactivar tu propia cuenta desde esta pantalla.';render();return;}mutate(function(){var reason=val('reason_'+id);if(reason.length<5)throw Error('Explica el motivo con al menos cinco caracteres.');return api('profiles','user_id=eq.'+id+'&version=eq.'+permissionVersions[id],'PATCH',{role:val('role_'+id),enabled:document.getElementById('enabled_'+id).checked,permission_reason:reason}).then(function(rows){if(!rows.length)throw Error('El perfil cambió en otro dispositivo. Recarga y revisa los permisos.');});},'Permisos actualizados y registrados.');}
-var apiObject={adjustToggle:adjustToggle,adjustShow:adjustShow,adjustDownload:adjustDownload,adjustPrint:adjustPrint,progressView:progressSetView,progressFilter:progressFilter,progressAisle:progressAisleSet,progressLocation:progressLocation,progressToggle:progressToggle,progressPick:progressPick,progressPerson:progressPerson,progressRefresh:progressRefresh,progressSend:progressSend,progressState:function(){return progressState;},deleteCampaign:deleteCampaign,deletedSummary:deletedSummary,exportCampaignReport:exportCampaignReport,campaignReportRows:campaignReportRows,csvSafe:csvSafe,reLogin:reLogin,clearError:clearError,refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
+var apiObject={prepName:prepNameSet,prepKind:prepKind,prepAisle:prepAisle,prepPerson:prepPerson,prepPair:prepPair,prepRun:prepRun,prepState:function(){return prepState;},adjustToggle:adjustToggle,adjustShow:adjustShow,adjustDownload:adjustDownload,adjustPrint:adjustPrint,progressView:progressSetView,progressFilter:progressFilter,progressAisle:progressAisleSet,progressLocation:progressLocation,progressToggle:progressToggle,progressPick:progressPick,progressPerson:progressPerson,progressRefresh:progressRefresh,progressSend:progressSend,progressState:function(){return progressState;},deleteCampaign:deleteCampaign,deletedSummary:deletedSummary,exportCampaignReport:exportCampaignReport,campaignReportRows:campaignReportRows,csvSafe:csvSafe,reLogin:reLogin,clearError:clearError,refreshBCStatus:refreshBCStatus,isSaving:function(){return pending;},changeFixedPosition:changeFixedPosition,toggleCatalogFixed:toggleCatalogFixed,filterFixedReport:filterFixedReport,exportFixedReport:exportFixedReport,printFixedReport:printFixedReport,cancelView:function(){renderSerial++;},isAuthenticated:function(){return !!(session&&profile&&profile.enabled);},openCounts:function(){window.INVENTA_REAL.open();},realApi:api,refreshProfile:loadProfile,getUserId:getId,openCatalogAisle:openCatalogAisle,openCatalogLocation:openCatalogLocation,backCatalog:backCatalog,filterCatalogLocations:filterCatalogLocations,readConsultData:readConsultData,isManager:isManager,isAdmin:isAdmin,signIn:signIn,register:register,forgotPassword:forgotPassword,savePassword:savePassword,cancelRecovery:cancelRecovery,startRecovery:startRecovery,readRecoveryLink:readRecoveryLink,logout:logout,renderLogin:renderLogin,render:render,open:open,newCampaign:newCampaign,setCampaign:setCampaign,segmentCampaign:segmentCampaign,previewSegment:previewSegment,discardSegmentPreview:discardSegmentPreview,confirmSegment:confirmSegment,segmentAction:segmentAction,reassignSegment:reassignSegment,releaseSegment:releaseSegment,updateAssignment:updateAssignment,newIncident:newIncident,resolveIncident:resolveIncident,newLocation:newLocation,newProduct:newProduct,newFixed:newFixed,newSnapshot:newSnapshot,importCSV:importCSV,newMovement:newMovement,updateUser:updateUser};
 Object.defineProperty(apiObject,'profile',{get:function(){return profile;}});
 window.INVENTA_MGMT=apiObject;
 window.addEventListener('storage',function(e){if(e.key===STORE){session=null;profile=null;renderSerial++;restore().then(function(){if(typeof go==='function')go('home');});}});

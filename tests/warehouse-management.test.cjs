@@ -190,7 +190,7 @@ test('El Operario no puede entrar en el catálogo de gestión',async()=>{
 
 test('cada script publicado tiene versión y está precargado en la misma caché',()=>{
  const scripts=[...index.matchAll(/src="(\.\/[^"]+\.js\?v=[^"]+)"/g)].map(x=>x[1]);
- assert.equal(scripts.length,8); // 0.34.0: + progress-diff.js
+ assert.equal(scripts.length,9); // 0.34.0: + progress-diff.js · 0.36.0: + prepare-plan.js
  scripts.forEach(src=>assert.ok(worker.includes("'"+src+"'")));
 });
 
