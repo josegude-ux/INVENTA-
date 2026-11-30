@@ -1,5 +1,21 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.34.0 · 2026-11-30 · PROGRAMADO (rama lab/100-avance-diferencias-20261130, línea 100)
+
+- **Gestión → «Avance y diferencias»**, pestaña nueva solo para Supervisión y Administración, según las maquetas aprobadas: la lista de diferencias como vista principal y el avance por pasillo como pestaña.
+  - **Indicadores:** avance (% de ubicaciones contadas), diferencias grandes, diferencias pequeñas y artículos que cuadran.
+  - **Diferencias:** filtros Grandes / Pequeñas / Todas y por pasillo. Aparecen ordenadas por gravedad, con BC, lo contado, la diferencia, quién contó y las marcas «No encontrado» y «No estaba en BC».
+  - **Por pasillo:** barra con lo que cuadra, las diferencias pequeñas y las grandes; se puede bajar a la ubicación con sus artículos (también los pendientes).
+  - **Por persona:** artículos y ubicaciones contados por cada persona y su último recuento.
+  - **Mandar a 2º recuento:** se eligen ubicaciones y una persona y la app crea un tramo de ciclo 2 por cada ubicación con `preview_segment`/`assign_segment`. El servidor impide que lo haga quien hizo el primer recuento. Si rechaza alguna ubicación, la app la indica y la deja elegida.
+  - **«Descargar diferencias (CSV · Excel)»:** usa el informe de campaña que ya existía.
+- **Umbral de diferencia grande:** más de 5 unidades o más del 10 % de lo que dice BC. También cuenta como grande un artículo que no estaba en BC. Un 10 % exacto es diferencia pequeña.
+- **Qué recuento se toma:** el vigente, es decir, el más reciente sin corregir, con prioridad para el 2º recuento. Si BC tiene varios lotes del mismo artículo en una ubicación, se suman.
+- **Estado de la ubicación:** se calcula con el mismo criterio que usa el operario en la 0.32.9.
+- **Cálculo aparte:** está en el nuevo `progress-diff.js` (INVENTA_DIFF), sin red ni DOM, para poder probarlo solo. Los datos se guardan 60 s y el botón «Actualizar» vuelve a leer.
+- **Sin cambios en Supabase:** Supervisión ya podía leer la importación BC vigente, los recuentos, las asignaciones, los tramos y los perfiles; solo se ha comprobado la estructura. La app del operario sigue sin leer BC.
+- **Pruebas:** nueva `tests/avance-diferencias.test.cjs` (8). El recuento de scripts publicados pasa a 8. Interfaz 319/319.
+
 ## 0.33.0 · 2026-11-30 · PUBLICADA (rama lab/100-borrar-campana-20261130, línea 100)
 
 - **Eliminar campaña (decisión 000 CP000-045).** En Gestión → Campañas, Administración ve en cada campaña, también en la activa, el botón «Eliminar campaña». La app avisa de lo que se borra y pide escribir el nombre exacto. Si no coincide, no llama al servidor. Al terminar muestra el resumen de filas borradas.
