@@ -188,10 +188,10 @@ test('versión coherente: version.json, APP_VERSION, scripts y caché del servic
  const v=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const sw=fs.readFileSync(path.join(root,'service-worker.js'),'utf8');
- assert.equal(v,'0.32.3','«He olvidado mi contraseña» sale como 0.32.3 (0.32.2 reservada al recuento ciego)');
  assert.equal(/APP_VERSION='([^']+)'/.exec(index)[1],v);
- assert.match(index,/warehouse-management\.js\?v=0\.32\.3"/);
- assert.match(sw,/warehouse-management\.js\?v=0\.32\.3'/);
- assert.match(sw,/const CACHE='inventa-demo-v0323-01'/);
- assert.match(fs.readFileSync(path.join(root,'CHANGELOG.md'),'utf8'),/^## 0\.32\.3 · /m);
+ const esc=v.replace(/\./g,'\\.');
+ assert.match(index,new RegExp('warehouse-management\\.js\\?v='+esc+'"'));
+ assert.match(sw,new RegExp('warehouse-management\\.js\\?v='+esc+"'"));
+ assert.match(sw,new RegExp("const CACHE='inventa-demo-v"+v.replace(/\./g,'')+"-01'"));
+ assert.match(fs.readFileSync(path.join(root,'CHANGELOG.md'),'utf8'),/^## 0\.32\.3 · /m,'«He olvidado mi contraseña» sigue registrada como 0.32.3');
 });
