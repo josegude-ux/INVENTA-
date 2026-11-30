@@ -1,5 +1,12 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.32.10 · 2026-11-30 · PROGRAMADO (rama lab/100-sueltas-primero-20261130, línea 100)
+
+- **Recuento: primero las unidades sueltas**, que es lo habitual. Los **palés completos pasan a un desplegable opcional**, «Palés completos (opcional)», cerrado por defecto, porque no todas las ubicaciones tienen palés completos.
+- El desplegable se abre solo si ese artículo ya se contó con palés en este móvil, y se queda abierto mientras se usa. Los datos del palé recordados siguen igual.
+- Petición del usuario durante la comprobación en el móvil de la 0.32.9. Sin cambios en Supabase.
+- Pruebas: 2 nuevas en `tests/otro-articulo.test.cjs`. Interfaz 305/305.
+
 ## 0.32.9 · 2026-11-30 · PROGRAMADO (rama lab/100-cerrar-ubicacion-20261130, línea 100)
 
 - **«Los pendientes no están (0)»:** en la ficha de la ubicación, tras confirmar (lista los códigos), guarda un recuento 0 por cada artículo de la lista que aún no está contado, con el apunte `not_found` para distinguirlo de un 0 escrito a mano. No toca los ya contados. Va a la cola como cualquier recuento y funciona sin conexión.
