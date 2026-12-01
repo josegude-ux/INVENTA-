@@ -2,6 +2,7 @@
    Pair rule: one phone, one count. The author of each entry is whoever has the session open;
    the server fills in the partner from the active tramo. Relevo = send pending, the other person signs in.
    0.37.0 · «Avisar de una incidencia»: quick sheet, offline queue without duplicates and «Mis avisos».
+   0.38.0 · «Mis avisos»: resolved first with the supervisor's note.
    0.32.10 · Loose units first; full pallets in an optional drop-down.
    0.32.9 · «Los pendientes no están (0)», states Contada / En curso / Pendiente and jump to the next pending location.
    0.32.8 · «Otro artículo» searches the catalogue; permanent server rejections are set aside; pallet data remembered per article.
@@ -245,19 +246,22 @@ function locationHtml(){
 /* «Mis avisos» de la ubicación: los enviados (servidor) y los que esperan en este móvil. */
 function myIncidentsFor(a){
  var uid=m().getUserId(),queued=uid?readInc(uid).filter(function(x){return x.body.campaign_id===a.campaign_id&&x.body.location_code===a.location_code;}).map(function(x){return Object.assign({},x.body,{status:'queued',created_at:x.queued_at});}):[];
- var sent=(myIncidents&&myIncidents.key===a.id?myIncidents.list:[]);
- return queued.concat(sent);
+ var sent=(myIncidents&&myIncidents.key===a.id?myIncidents.list:[]).slice();
+ /* 0.38.0 · Primero lo resuelto (con la nota de Supervisión), después en revisión y abiertos; los de este móvil al final. */
+ var rank={resolved:0,review:1,open:2};
+ sent.sort(function(x,y){var d=(rank[x.status]==null?3:rank[x.status])-(rank[y.status]==null?3:rank[y.status]);return d||String(y.resolved_at||y.created_at||'').localeCompare(String(x.resolved_at||x.created_at||''));});
+ return sent.concat(queued);
 }
 function openIncidents(a){return myIncidentsFor(a).filter(function(x){return x.status!=='resolved';}).length;}
 function myIncidentsHtml(a){
  var list=myIncidentsFor(a);if(!list.length)return '';
  return '<section class="vis-card real-inc-list"><h3>'+esc('Mis avisos en '+a.location_code)+'</h3>'+list.map(function(x){
   var st=x.status==='queued'?'<span class="real-state real-state--pend">Pendiente de enviar</span>':'<span class="real-state real-state--'+(x.status==='resolved'?'ok':x.status==='review'?'part':'pend')+'">'+esc(INC_STATE[x.status]||x.status)+'</span>';
-  return '<div class="real-note"><span class="real-note-text"><strong>'+esc(x.description)+'</strong><br><small>'+esc((x.product_code||'Toda la ubicación')+' · '+(x.created_at?new Date(x.created_at).toLocaleString('es-ES'):''))+'</small>'+(x.resolution?'<br><small>'+esc('Supervisión: «'+x.resolution+'»')+'</small>':'')+'</span>'+st+'</div>';}).join('')+'</section>';
+  return '<div class="real-note"><span class="real-note-text"><strong>'+esc(x.description)+'</strong><br><small>'+esc((x.product_code||'Toda la ubicación')+' · '+(x.created_at?new Date(x.created_at).toLocaleString('es-ES'):''))+'</small>'+(x.resolution?'<br><small class="inc-reply">'+esc('Supervisión: «'+x.resolution+'»')+'</small>':'')+'</span>'+st+'</div>';}).join('')+'</section>';
 }
 async function loadMyIncidents(){
  var a=currentAssignment(),uid=m().getUserId(),ticket=++incSerial;if(!a||!uid)return;
- try{var r=await m().realApi('incidents','select=id,location_code,product_code,category,description,status,resolution,created_at&reported_by=eq.'+encodeURIComponent(uid)+'&campaign_id=eq.'+encodeURIComponent(a.campaign_id)+'&location_code=eq.'+encodeURIComponent(a.location_code)+'&order=created_at.desc&limit=20');
+ try{var r=await m().realApi('incidents','select=id,location_code,product_code,category,description,status,resolution,created_at,resolved_at&reported_by=eq.'+encodeURIComponent(uid)+'&campaign_id=eq.'+encodeURIComponent(a.campaign_id)+'&location_code=eq.'+encodeURIComponent(a.location_code)+'&order=created_at.desc&limit=20');
   if(ticket!==incSerial)return;myIncidents={key:a.id,list:Array.isArray(r)?r:[]};if(view==='location')draw();}
  catch(e){/* sin conexión: se ven solo los pendientes de este móvil */}
 }
@@ -267,7 +271,7 @@ function sheetHtml(){
  var a=currentAssignment();if(!a)return '';
  var arts=(articles&&articles.list)||[];
  return '<div class="real-sheet-backdrop" onclick="INVENTA_REAL.incidentClose()"></div><section class="real-sheet" role="dialog" aria-modal="true" aria-labelledby="realSheetTitle">'
-  +'<div class="real-sheet-head"><div><h2 id="realSheetTitle">Avisar de una incidencia</h2><p class="vis-help">'+esc(a.location_code+' · Supervisión lo verá en «Incidencias»')+'</p></div><button type="button" class="vis-icon-button vis-icon-button--outline" aria-label="Cerrar" onclick="INVENTA_REAL.incidentClose()">'+icon('x',18)+'</button></div>'
+  +'<div class="real-sheet-head"><div><h2 id="realSheetTitle">Avisar de una incidencia</h2><p class="vis-help">'+esc(a.location_code+' · Supervisión lo verá en «Avisos»')+'</p></div><button type="button" class="vis-icon-button vis-icon-button--outline" aria-label="Cerrar" onclick="INVENTA_REAL.incidentClose()">'+icon('x',18)+'</button></div>'
   +'<div class="real-sheet-grid">'+MOTIVES.map(function(mo){var on=sheet.motive===mo.id;return '<button type="button" class="real-motive'+(on?' real-motive--on':'')+'" aria-pressed="'+(on?'true':'false')+'" onclick="INVENTA_REAL.incidentMotive('+js(mo.id)+')"><span>'+icon(mo.icon,18)+'</span><strong>'+esc(mo.label)+'</strong></button>';}).join('')+'</div>'
   +'<div class="real-field vis-field"><label for="realIncProduct">Artículo (opcional)</label><select id="realIncProduct" class="real-field-control vis-control" onchange="INVENTA_REAL.incidentProduct(this.value)"><option value="">Toda la ubicación</option>'
   +arts.map(function(p){return '<option value="'+esc(p.product_code)+'"'+(sheet.product===p.product_code?' selected':'')+'>'+esc(p.product_code+' · '+(p.description||''))+'</option>';}).join('')

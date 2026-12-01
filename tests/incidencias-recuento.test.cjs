@@ -40,7 +40,7 @@ test('1 · ficha: botón «Avisar de una incidencia» y hoja rápida con los 6 m
  assert.match(f.last(),/onclick="INVENTA_REAL\.incident\(\)"[^>]*>.*Avisar de una incidencia/);
  assert.doesNotMatch(f.last(),/real-sheet"/,'cerrada al entrar');
  f.api.incident();const t=f.last();
- assert.match(t,/role="dialog" aria-modal="true"/);assert.match(t,/K00-P02 · Supervisión lo verá en «Incidencias»/);
+ assert.match(t,/role="dialog" aria-modal="true"/);assert.match(t,/K00-P02 · Supervisión lo verá en «Avisos»/);
  for(const m of ['Ubicación inaccesible','Producto dañado','Código ilegible','Artículos mezclados','No encuentro el artículo','Otro motivo'])assert.match(t,new RegExp(m));
  assert.match(t,/<option value="">Toda la ubicación<\/option><option value="ART-0331">/);
  assert.match(t,/aria-disabled="true"[^>]*>.*Enviar aviso/,'sin motivo no se puede enviar');

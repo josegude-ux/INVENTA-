@@ -1,5 +1,16 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.38.0 · 2026-12-01 · PROGRAMADO (rama lab/100-bandeja-avisos-20261201, línea 100)
+
+- **Gestión → «Avisos»** (antes «Incidencias»), solo Supervisión y Administración (maqueta A aprobada).
+  - **Bandeja:** contadores Abiertos / En revisión / Resueltos, filtros por motivo y por pasillo y tarjetas con ubicación, artículo, aviso, quién lo envió y hora. Con campaña activa solo muestra sus avisos; sin campaña, los recientes de todas.
+  - **Hoja «Resolver»:** nota para el operario, «En revisión» (asigna el aviso a quien lo revisa) y «Resolver» (exige nota; guarda quién y cuándo). Si el servidor lo rechaza, se dice y la hoja sigue abierta.
+  - **Enviar la ubicación a 2º recuento** desde el aviso: tramo de ciclo 2 de una ubicación (`preview_segment`/`assign_segment`), con persona habilitada obligatoria y confirmación; el aviso pasa a «En revisión».
+  - «Registrar un aviso a mano» queda en un desplegable al final.
+- **«Mis avisos» del operario:** primero los resueltos, con la nota de Supervisión resaltada; después en revisión, abiertos y los pendientes de enviar. La hoja de aviso dice «Supervisión lo verá en «Avisos»».
+- **Sin cambios en Supabase:** comprobada solo la estructura (CP100-072). `inventa.incidents` ya tenía estado, nota, quién/cuándo resolvió y asignado, y la política `incidents_manager_update` solo deja actualizar a Supervisión y Administración.
+- **Pruebas:** nueva `tests/bandeja-avisos.test.cjs` (10).
+
 ## 0.37.0 · 2026-12-01 · PROGRAMADO (rama lab/100-incidencias-recuento-20261201, línea 100)
 
 - **Avisar de una incidencia desde el recuento** (maqueta A aprobada, con la lista «Mis avisos» de la B).
