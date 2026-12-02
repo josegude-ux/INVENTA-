@@ -1,9 +1,9 @@
 {
   "app": "VISURA INVENTA",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "estado": "PROGRAMADO",
-  "rama": "lab/100-bandeja-avisos-20261201",
-  "fecha": "2026-12-01",
+  "rama": "lab/100-descolocados-20261202",
+  "fecha": "2026-12-02",
   "supabase": {
     "proyecto": "oevetnszmfxeukcncwji",
     "esquema": "inventa"
