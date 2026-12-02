@@ -133,12 +133,10 @@ test('9 · un operario no ve la pestaña de Gestión ni puede resolver',async()=
  assert.equal(h.patches().length,0);
 });
 
-test('10 · «Mis avisos» del operario: resueltos primero con la nota de Supervisión; versión y caché a 0.38.0',()=>{
+test('10 · «Mis avisos» del operario: resueltos primero con la nota de Supervisión; estilos de la bandeja',()=>{
  assert.match(rc,/var rank=\{resolved:0,review:1,open:2\}/);
  assert.match(rc,/return sent\.concat\(queued\);/);
  assert.match(rc,/status,resolution,created_at,resolved_at&reported_by/);
  assert.match(rc,/class="inc-reply">'\+esc\('Supervisión: «'/);
- assert.match(html,/const APP_VERSION='0\.38\.0'/);assert.match(html,/warehouse-management\.js\?v=0\.38\.0/);assert.match(html,/\.inc-item\{/);
- const sw=fs.readFileSync(path.join(root,'service-worker.js'),'utf8');assert.match(sw,/inventa-demo-v0380-01/);assert.doesNotMatch(sw,/v=0\.37\.0/);
- assert.equal(JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version,'0.38.0');
+ assert.match(html,/\.inc-item\{/); // versión y caché: las comprueba la prueba de coherencia de versiones
 });

@@ -1,4 +1,4 @@
-/* INVENTA 0.34.0 · Avance y diferencias (solo Supervisión y Administración).
+/* INVENTA 0.34.0 (0.39.0: descolocados) · Avance y diferencias (solo Supervisión y Administración).
    Cálculo puro, sin red ni DOM: recibe lo que Supervisión ya puede leer (importación BC vigente, recuentos,
    asignaciones, tramos de 2º recuento y perfiles) y devuelve avance por pasillo, diferencias y resumen por persona.
    Diferencia grande: más de 5 unidades o más del 10 % de lo que dice BC (o artículo que no estaba en BC). */
@@ -82,20 +82,53 @@ function compute(data,opts){
  var peopleList=Object.keys(people).map(function(id){var p=people[id];return {id:p.id,name:p.name,articles:p.articles,locations:Object.keys(p.locs).length,last:p.last};}).sort(function(a,b){return b.articles-a.articles||natural(a.name,b.name);});
  return {totals:totals,aisles:aisles,locations:locations,diffs:diffs,people:peopleList,options:opts};
 }
+/* 0.39.0 · Descolocados: el mismo artículo falta en unas ubicaciones y sobra en otras. Solo se usan ubicaciones
+   terminadas (state 'ok'). Se emparejan faltas y sobras de mayor a menor cantidad (empate: orden natural de ubicación):
+   lo emparejado es un traspaso de ubicación y lo que no se empareja sigue siendo ajuste. Una sobra puede ser un
+   artículo que no estaba en BC en esa ubicación. Sin lotes. */
+function misplaced(result){
+ var by={},order=[];
+ (result&&result.locations||[]).forEach(function(l){if(l.state!=='ok')return;l.lines.forEach(function(x){
+  if(x.counted===null||x.diff===null||!x.diff)return;
+  var g=by[x.product_code];if(!g){g=by[x.product_code]={product_code:x.product_code,description:x.description||'',unit:x.unit||'',short:[],extra:[]};order.push(x.product_code);}
+  if(!g.description&&x.description)g.description=x.description;
+  (x.diff<0?g.short:g.extra).push({location_code:l.code,aisle:l.aisle,qty:Math.abs(x.diff),diff:x.diff,bc:x.bc,counted:x.counted,inSecond:l.inSecond,cycle:x.cycle,left:Math.abs(x.diff)});
+ });});
+ function ord(a,b){return b.qty-a.qty||natural(a.location_code,b.location_code);}
+ var groups=[],transfers=[],used={};
+ order.sort(natural).forEach(function(p){
+  var g=by[p];if(!g.short.length||!g.extra.length)return;
+  g.short.sort(ord);g.extra.sort(ord);
+  var t=[],i=0,j=0;
+  while(i<g.short.length&&j<g.extra.length){
+   var s=g.short[i],e=g.extra[j],q=round3(Math.min(s.left,e.left));
+   t.push({product_code:p,description:g.description,unit:g.unit,from:s.location_code,to:e.location_code,qty:q,fromInSecond:s.inSecond,toInSecond:e.inSecond,key:'T|'+p+'|'+s.location_code+'|'+e.location_code+'|'+q});
+   used[s.location_code+'\u0001'+p]=round3((used[s.location_code+'\u0001'+p]||0)+q);used[e.location_code+'\u0001'+p]=round3((used[e.location_code+'\u0001'+p]||0)+q);
+   s.left=round3(s.left-q);e.left=round3(e.left-q);if(!s.left)i++;if(!e.left)j++;
+  }
+  var all=g.short.concat(g.extra),rest=all.filter(function(o){return o.left>0;}).map(function(o){return {location_code:o.location_code,adjust:o.diff<0?-o.left:o.left};});
+  groups.push({product_code:p,description:g.description,unit:g.unit,net:round3(all.reduce(function(n,o){return n+o.diff;},0)),short:g.short,extra:g.extra,transfers:t,rest:rest,
+   locations:all.map(function(o){return o.location_code;}).sort(natural)});
+  transfers=transfers.concat(t);
+ });
+ return {groups:groups,transfers:transfers,used:used};
+}
 /* 0.35.0 · Lista de ajustes para introducir a mano en BC: solo líneas contadas cuya cantidad no coincide,
    en orden de ubicación; las que no estaban en BC van aparte (en BC hay que crear la línea). Sin lotes. */
 function adjustments(result){
- var lines=[],notInBc=[];
+ var lines=[],notInBc=[],m=misplaced(result);
  result.locations.forEach(function(l){l.lines.forEach(function(x){
   if(x.counted===null||x.diff===null||x.diff===0)return;
-  var row={location_code:l.code,aisle:l.aisle,product_code:x.product_code,description:x.description,unit:x.unit,bc:x.bc,counted:x.counted,adjust:x.diff,kind:x.kind,label:x.label,cycle:x.cycle,actor:x.actor,inSecond:l.inSecond};
-  row.key=row.location_code+'|'+row.product_code+'|'+row.counted;
+  var moved=m.used[l.code+'\u0001'+x.product_code]||0,adj=moved?round3(x.diff-(x.diff<0?-moved:moved)):x.diff;
+  if(!adj)return; // 0.39.0 · todo lo que falta o sobra aquí se explica con un traspaso
+  var row={location_code:l.code,aisle:l.aisle,product_code:x.product_code,description:x.description,unit:x.unit,bc:x.bc,counted:x.counted,adjust:adj,diff:x.diff,transferred:moved,kind:x.kind,label:x.label,cycle:x.cycle,actor:x.actor,inSecond:l.inSecond};
+  row.key=row.location_code+'|'+row.product_code+'|'+row.counted+(moved?'|r'+adj:'');
   (x.bc===null?notInBc:lines).push(row);
  });});
  var warn={pending:0,part:0,bigNoSecond:0};
  result.locations.forEach(function(l){if(l.state==='pend')warn.pending++;else if(l.state==='part')warn.part++;});
  lines.concat(notInBc).forEach(function(r){if(r.kind==='big'&&r.cycle!==2&&!r.inSecond)warn.bigNoSecond++;});
- return {lines:lines,notInBc:notInBc,warnings:warn};
+ return {lines:lines,notInBc:notInBc,transfers:m.transfers,warnings:warn};
 }
-return {adjustments:adjustments,compute:compute,classify:classify,currentCounts:currentCounts,aisleOf:aisleOf,DEFAULTS:DEFAULTS};
+return {misplaced:misplaced,adjustments:adjustments,compute:compute,classify:classify,currentCounts:currentCounts,aisleOf:aisleOf,DEFAULTS:DEFAULTS};
 });

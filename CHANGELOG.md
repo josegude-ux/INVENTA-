@@ -1,5 +1,16 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.39.0 · 2026-12-02 · PROGRAMADO (rama lab/100-descolocados-20261202, línea 100)
+
+- **Avance y diferencias → chip «Descolocados · N»** (maqueta A aprobada), solo Supervisión y Administración.
+  - Agrupa por artículo lo que falta en unas ubicaciones y sobra en otras (incluida una sobra que no estaba en BC). Solo cuenta ubicaciones terminadas.
+  - Empareja faltas y sobras de mayor a menor cantidad: lo emparejado es un **traspaso**; lo que no se empareja sigue siendo **ajuste** («Queda un ajuste real de −1 en B02-P01»).
+  - Cada tarjeta muestra BC, contado y diferencia de cada ubicación, la cantidad a traspasar y el neto, y permite elegir todas sus ubicaciones para 2º recuento con el envío de siempre (una ubicación por tramo, ciclo 2).
+- **Ajustes BC:** nueva sección «Traspasos de ubicación» antes de «Ajustes de cantidad», con marca «introducido» (solo en el dispositivo). Las líneas emparejadas dejan de salir como ajuste o se reducen a lo que queda; si una parte pasa a traspaso, la marca de esa línea vuelve a pendiente.
+- **CSV:** dos columnas nuevas al final, «Tipo» (Traspaso / Ajuste) y «Hacia ubicación». La impresión añade la columna «Tipo» y muestra «origen → destino».
+- **Sin cambios en Supabase**, sin lotes y sin tocar BC.
+- **Pruebas:** nueva `tests/descolocados.test.cjs` (8); actualizado el título de sección en `tests/avance-diferencias.test.cjs`.
+
 ## 0.38.0 · 2026-12-01 · PROGRAMADO (rama lab/100-bandeja-avisos-20261201, línea 100)
 
 - **Gestión → «Avisos»** (antes «Incidencias»), solo Supervisión y Administración (maqueta A aprobada).

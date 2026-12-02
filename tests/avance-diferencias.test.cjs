@@ -178,7 +178,7 @@ test('10 · pestaña «Ajustes BC»: marcar «introducido» solo en este disposi
  assert.match(t,/INVENTA no modifica Business Central/);
  assert.match(t,/0 de 5 introducidos en BC/);
  assert.match(t,/2 ubicaciones sin terminar/);assert.match(t,/3 diferencias grandes sin 2º recuento/);assert.match(t,/1 artículo contado que no estaba en BC/);
- assert.match(t,/<h3>Ajustes \(4\)<\/h3>/);assert.match(t,/<h3>No estaban en BC \(1\)<\/h3>/);
+ assert.match(t,/<h3>Ajustes de cantidad \(4\)<\/h3>/);assert.match(t,/<h3>No estaban en BC \(1\)<\/h3>/);
  assert.match(t,/<b>-60<\/b><small>BC 60 → 0<\/small>/);assert.match(t,/<small>No en BC → 24<\/small>/);
  assert.doesNotMatch(t,/[Ll]ote/,'sin lotes en pantalla');
  h.api.adjustToggle('A04-P02|ART-0412|0');await tick();t=h.last();
