@@ -1,9 +1,9 @@
 {
   "app": "VISURA INVENTA",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "estado": "PROGRAMADO",
-  "rama": "lab/100-descolocados-20261202",
-  "fecha": "2026-12-02",
+  "rama": "feat/recuento-sencillo-20261228",
+  "fecha": "2026-12-28",
   "supabase": {
     "proyecto": "oevetnszmfxeukcncwji",
     "esquema": "inventa"

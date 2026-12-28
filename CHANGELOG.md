@@ -1,5 +1,13 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.40.0 · 2026-12-28 · Recuento sencillo (pedido por Jose)
+
+- **Hacer inventario → «¿Qué pasillo vas a contar?»** (Administración; Supervisión si ya hay un recuento abierto): se toca la letra, se confirma y se empieza a contar. Crea y abre la campaña y asigna el pasillo sola; si hay una activa, la aprovecha. Con más cuentas habilitadas permite encargarlo a otra persona. Muestra la fecha del stock de BC y avisa si falta o tiene más de un día.
+- **Contar:** la casilla de cantidad va arriba y basta con escribir y guardar; «+ Sumar» es opcional. En cajas, packs y barriles se piden unidades enteras y el palé tiene 3 datos.
+- **Un artículo con varios lotes sale una sola vez.** Los recuentos se leen por páginas, no solo los 100 últimos.
+- **«Ver diferencias y terminar»** y botón «Terminar recuento»; al terminar, el último recuento sigue visible, con aviso si después se carga otro Excel de BC.
+- **Sin cambios en Supabase.** Pruebas: `tests/recuento-sencillo.test.cjs`.
+
 ## 0.39.0 · 2026-12-02 · PROGRAMADO (rama lab/100-descolocados-20261202, línea 100)
 
 - **Avance y diferencias → chip «Descolocados · N»** (maqueta A aprobada), solo Supervisión y Administración.
