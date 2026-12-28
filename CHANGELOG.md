@@ -1,5 +1,10 @@
 # Registro de cambios · VISURA INVENTA
 
+## 0.41.0 · 2026-12-28 · Stock teórico para Administración (pedido por Jose)
+
+- Al entrar en una ubicación y al contar un artículo, **Administración** ve su stock teórico (lotes sumados) y la fecha del Excel. Operarios y Supervisión siguen contando a ciegas en esta pantalla.
+- Los operarios tampoco pueden pedirlo al servidor: las tablas ya estaban protegidas. **Sin cambios en Supabase.**
+
 ## 0.40.0 · 2026-12-28 · Recuento sencillo (pedido por Jose)
 
 - **Hacer inventario → «¿Qué pasillo vas a contar?»** (Administración; Supervisión si ya hay un recuento abierto): se toca la letra, se confirma y se empieza a contar. Crea y abre la campaña y asigna el pasillo sola; si hay una activa, la aprovecha. Con más cuentas habilitadas permite encargarlo a otra persona. Muestra la fecha del stock de BC y avisa si falta o tiene más de un día.
