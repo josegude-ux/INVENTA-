@@ -29,7 +29,7 @@ test('«Mi tramo» en pareja: tarjeta, nombres, avance y lectura sin POST',async
  const f=fixture();await f.api.open();
  const h=f.last();
  assert.match(h,/CUENTA REAL · RECUENTO EN PAREJA/);
- assert.match(h,/Mi tramo · K00-P01 → K00-P03/);
+ assert.match(h,/Pasillo K · K00-P01 → K00-P03/);
  assert.match(h,/Primer recuento · Anual ficticia · Pareja: Operario Uno \+ Operario Dos/);
  assert.match(h,/1 de 3 ubicaciones con recuento · siguiente: K00-P02/);
  assert.match(h,/Relevo: pasar a Operario Dos/);
@@ -94,5 +94,5 @@ test('sin la función de tramos en el servidor, la pantalla sigue como recuento 
  const h=f.last();
  assert.match(h,/Selecciona el pasillo que vas a contar/);
  assert.match(h,/CUENTA REAL · RECUENTO INDIVIDUAL/);
- assert.doesNotMatch(h,/Mi tramo ·/);
+ assert.doesNotMatch(h,/(Mi tramo|Pasillo K) ·/);
 });

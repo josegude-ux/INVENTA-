@@ -59,7 +59,7 @@ test('3 · ficha de la ubicación: artículos como tarjetas por GET, sin existen
  const h=f.last();
  assert.match(h,/Volver a las ubicaciones/);
  assert.match(h,/K00-P01<\/h2>/);
- assert.match(h,/sin existencias \(según la última importación de BC\)/);
+ assert.match(h,/sin existencias a la vista/);
  assert.match(h,/<strong>Bebida ficticia roja<\/strong><small>ART-1 · BOTELLA · <span class="real-state real-state--pend">Pendiente/);
  assert.match(h,/0 de 2 contados/);
  assert.match(h,/Otro artículo/);
@@ -82,7 +82,7 @@ test('4 · calculadora por apuntes: palés + sueltas, total y quitar apunte',asy
  const f=fixture();await atLocation(f);f.api.choose(0);
  assert.equal(f.api.view(),'count');
  assert.match(f.last(),/Volver a K00-P01/);
- assert.match(f.foot(),/Añade un apunte para guardar/);
+ assert.match(f.foot(),/Escribe la cantidad para guardar/);
  f.set('realFactor0','2');f.set('realFactor1','8');f.set('realFactor2','4');
  f.api.calc();assert.equal(f.els.get('realAddPallet'),undefined,'sin botón en el simulador no falla');
  assert.equal(f.api.addPallet(),false,'faltan datos');assert.match(f.status(),/Rellena los 4 datos del palé/);
@@ -109,7 +109,7 @@ test('4b · números del móvil: coma decimal, cero válido en sueltas, negativo
 
 test('5 · guardar: un único recuento con lo que muestra el total, sin lote, y vuelve a la ficha',async()=>{
  const f=fixture();await atLocation(f);f.api.choose(1);
- assert.equal(await f.api.save(),false,'sin apuntes no se guarda');assert.match(f.status(),/Añade al menos un apunte/);
+ assert.equal(await f.api.save(),false,'sin apuntes no se guarda');assert.match(f.status(),/Escribe la cantidad/);
  f.set('realFactor0','2');f.set('realFactor1','8');f.set('realFactor2','4');f.set('realFactor3','6');f.api.addPallet();
  f.set('realQty','5');f.api.addLoose();
  assert.equal(await f.api.save(),true);

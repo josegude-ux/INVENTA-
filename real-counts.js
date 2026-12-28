@@ -1,6 +1,7 @@
 /* INVENTA: authenticated counts, individual or in pair («Mi tramo»). Demo data never enters this queue.
    Pair rule: one phone, one count. The author of each entry is whoever has the session open;
    the server fills in the partner from the active tramo. Relevo = send pending, the other person signs in.
+   0.40.0 · Managers start a count here: pick the aisle, confirm and count. No tramo/campaign vocabulary needed.
    0.37.0 · «Avisar de una incidencia»: quick sheet, offline queue without duplicates and «Mis avisos».
    0.38.0 · «Mis avisos»: resolved first with the supervisor's note.
    0.32.10 · Loose units first; full pallets in an optional drop-down.
@@ -24,6 +25,12 @@ var activeCampaign=undefined;
 var palletOpen=false;
 /* 0.37.0 · Avisar de una incidencia: hoja rápida, cola propia sin conexión y «Mis avisos» de la ubicación. */
 var sheet=null,myIncidents=null,incSerial=0;
+/* 0.40.0 · Empezar un recuento por pasillo (Supervisión y Administración). quick: datos leídos; quickWho: quién cuenta. */
+var quick=null,quickWho='',quickBusy=false,quickNote='';
+/* Unidades que se cuentan enteras: una caja es 1, no sus botellas. */
+var WHOLE={CAJA:'Cajas',PACK:'Packs',BARRIL:'Barriles'};
+function wholeUnit(){return WHOLE[String(article&&article.unit||'').trim().toUpperCase()]||'';}
+function isManager(){return !!(m().isManager&&m().isManager());}
 var MOTIVES=[{id:'blocked',category:'location',label:'Ubicación inaccesible',icon:'map-pin'},{id:'damaged',category:'other',label:'Producto dañado',icon:'package'},
  {id:'barcode',category:'barcode',label:'Código ilegible',icon:'scan-barcode'},{id:'mixed',category:'difference',label:'Artículos mezclados',icon:'refresh-cw'},
  {id:'missing',category:'missing',label:'No encuentro el artículo',icon:'search'},{id:'other',category:'other',label:'Otro motivo',icon:'pencil'}];
@@ -146,13 +153,14 @@ var STATE={ok:'Contada',part:'En curso',pend:'Pendiente'};
 function isDone(a){return locationState(a)==='ok';}
 function byId(id){return assignments.find(function(x){return x.id===id;});}
 function currentAssignment(){return byId(current);}
+function tramoTitle(s){var a=aisleOf(s.from);return a!=='OTROS'&&a===aisleOf(s.to)?'Pasillo '+a+' · '+s.from+' → '+s.to:'Mi tramo · '+s.from+' → '+s.to;}
 function tramoCard(s){
  var done=(s.locations||[]).filter(function(l){return l.counted;}).length,total=(s.locations||[]).length,next=nextPending(s);
  var people=s.partner_id?'Pareja: '+(s.me_name||'Tú')+' + '+(s.partner_name||'Sin nombre'):'Individual: '+(s.me_name||'Tú');
- return '<section class="real-counts-card real-tramo vis-card" aria-label="'+esc('Mi tramo '+s.from+' a '+s.to)+'"><h2>Mi tramo · '+esc(s.from+' → '+s.to)+'</h2>'
+ return '<section class="real-counts-card real-tramo vis-card" aria-label="'+esc('Mi tramo '+s.from+' a '+s.to)+'"><h2>'+esc(tramoTitle(s))+'</h2>'
   +'<p class="real-counts-help vis-help">'+esc(cycleName(s.cycle)+' · '+(s.campaign_name||'')+' · '+people)+'</p>'
   +'<progress class="segment-progress" max="'+esc(total)+'" value="'+esc(done)+'" aria-label="'+esc('Avance de '+s.from+' a '+s.to)+'"></progress>'
-  +'<p class="real-counts-help vis-help">'+esc(done+' de '+total+' ubicaciones con recuento'+(next.length?' · siguiente: '+next[0].code:' · tramo completo'))+'</p>'
+  +'<p class="real-counts-help vis-help">'+esc(done+' de '+total+' ubicaciones con recuento'+(next.length?' · siguiente: '+next[0].code:' · completo'))+'</p>'
   +(next.length?'<button type="button" class="vis-button-primary" onclick="INVENTA_REAL.pick('+js(s.campaign_id)+','+js(next[0].code)+')">'+icon('arrow-right')+' '+esc('Ir a la siguiente: '+next[0].code)+'</button>':'')
   +(s.partner_id?'<p class="real-counts-help vis-help">Cada apunte queda a nombre de quien tiene la sesión abierta. Para el relevo, envía lo pendiente y que '+esc(s.partner_name||'tu pareja')+' inicie sesión en este móvil.</p><button type="button" class="vis-button-secondary" onclick="INVENTA_REAL.handover()">'+esc('Relevo: pasar a '+(s.partner_name||'la pareja'))+'</button>':'')
   +'</section>';
@@ -174,12 +182,67 @@ function syncCard(){
  var chevron=homeIcon('chevron-down'),refresh=homeIcon('refresh-cw');
  return '<section class="real-counts-card real-sync-card vis-card" aria-label="Sincronización"><div class="real-sync-line"><p id="realSyncStatus" role="status" aria-live="polite"></p><button type="button" class="real-counts-icon vis-icon-button vis-icon-button--outline" onclick="INVENTA_REAL.reload()" aria-label="Actualizar lecturas" title="Actualizar lecturas">'+refresh+'</button></div><button type="button" class="real-counts-secondary vis-button-secondary" onclick="INVENTA_REAL.sync()">Sincronizar y comprobar servidor</button><details class="real-counts-details real-diagnostic vis-accordion"><summary>Diagnóstico'+chevron+'</summary><button type="button" class="real-counts-secondary vis-button-secondary" onclick="INVENTA_REAL.diagnose()">Comprobar acceso REAL · solo lectura</button><p id="realDiagStatus" role="status" aria-live="polite"></p><p class="real-counts-help vis-help">Esta comprobación no guarda recuentos ni modifica la base de datos.</p></details></section>';
 }
+/* ── 0.40.0 · «¿Qué pasillo vas a contar?» ── */
+function canStart(){return isManager()&&(!!activeCampaign||!!(m().isAdmin&&m().isAdmin()));}
+function mineAisle(k){return assignments.some(function(a){return aisleOf(a.location_code)===k;});}
+/* La fecha del stock de BC a la vista: con un Excel viejo, las diferencias no valen. */
+function stockNote(){
+ if(quick.importedAt===''||quick.importedAt===undefined)return '<p class="real-nowork-warn">No hay stock de BC cargado: súbelo en «Gestión del almacén → Existencias BC» antes de contar.</p>';
+ if(quick.importedAt===null)return '';
+ var old=Date.now()-Date.parse(quick.importedAt)>864e5,when=new Date(quick.importedAt).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+ return '<p class="'+(old?'real-nowork-warn':'vis-help')+'">'+esc('Stock de BC cargado el '+when+'.'+(old?' Tiene más de un día: sube un Excel nuevo antes de empezar o saldrán diferencias falsas.':''))+'</p>';
+}
+function quickHtml(first){
+ if(!canStart())return '';
+ var body;
+ if(!quick||quick.loading)body='<p class="vis-help">Cargando pasillos…</p>';
+ else if(quick.error)body='<p class="vis-help" role="alert">'+esc(quick.error)+'</p><button type="button" class="vis-button-secondary" onclick="INVENTA_REAL.reload()">'+icon('refresh-cw')+' Reintentar</button>';
+ else{
+  var uid=m().getUserId(),others=quick.people.filter(function(p){return p.user_id!==uid;});
+  body=stockNote()+(activeCampaign&&activeCampaign.started?'<p class="vis-help">'+esc('Se añade al recuento abierto «'+activeCampaign.name+'».')+'</p>':'')+(others.length?'<div class="vis-field"><label for="realQuickWho">¿Quién cuenta?</label><select class="vis-control" id="realQuickWho" onchange="INVENTA_REAL.quickWho(this.value)"><option value="">Yo</option>'+others.map(function(p){return '<option value="'+esc(p.user_id)+'"'+(quickWho===p.user_id?' selected':'')+'>'+esc(p.display_name||'Sin nombre')+'</option>';}).join('')+'</select></div>':'')
+   +'<div class="real-quick-grid">'+quick.aisles.map(function(a){return '<button type="button" class="real-quick-aisle" aria-label="'+esc('Contar el pasillo '+a.key+', '+a.count+' ubicaciones')+'"'+(quickBusy?' disabled':'')+' onclick="INVENTA_REAL.start('+js(a.key)+')"><b>'+esc(a.key)+'</b><small>'+esc(a.count+(a.count===1?' ubicación':' ubicaciones'))+'</small></button>';}).join('')+'</div>'
+   +(quickBusy?'<p class="vis-help" role="status">Preparando el recuento…</p>':'');
+ }
+ if(first)return '<section class="vis-card real-quick"><h2>¿Qué pasillo vas a contar?</h2><p class="vis-help">Toca la letra del pasillo y empieza.</p>'+body+'</section>';
+ return '<details class="vis-card real-quick vis-accordion"><summary>Contar otro pasillo'+icon('chevron-down')+'</summary>'+body+'</details>';
+}
+async function loadQuick(){
+ if(!canStart()||!m().quickData||(quick&&quick.aisles))return;
+ if(!quick||quick.error)quick={loading:true};
+ var uid=m().getUserId();
+ try{var d=await m().quickData();if(uid!==m().getUserId())return;quick={aisles:d.aisles,people:d.people,importedAt:d.importedAt};}
+ catch(e){quick={error:'No se pudieron leer los pasillos: '+(e&&e.message||'error de conexión')};}
+ if(view==='aisles')draw();
+}
+async function start(k){
+ if(quickBusy||!quick||!quick.aisles)return false;
+ var uid=m().getUserId(),who=quickWho||uid,mine=who===uid;
+ if(mine&&mineAisle(k)){openAisle(k);return true;}
+ var a=quick.aisles.find(function(x){return x.key===k;});if(!a)return false;
+ var person=mine?null:quick.people.find(function(p){return p.user_id===who;}),name=person&&person.display_name||'';
+ if(root.confirm&&!root.confirm(mine?'¿Empezar a contar el pasillo '+k+'? ('+a.count+' ubicaciones)':'¿Encargar el pasillo '+k+' a '+name+'? ('+a.count+' ubicaciones)'))return false;
+ quickBusy=true;quickNote='';draw();
+ try{
+  await m().quickStart(k,who);quickBusy=false;
+  if(!mine){quickWho='';quickNote='Pasillo '+k+' encargado a '+name+'. Le aparece en su móvil al entrar en «Hacer inventario».';}
+  await reload();
+  if(mine){var f=sortedAssignments().filter(function(x){return aisleOf(x.location_code)===k;}),p=f.find(function(x){return !isDone(x);})||f[0];if(p)openLocation(p.id);}
+  return true;
+ }catch(e){quickBusy=false;await reload();quickNote='No se pudo empezar: '+(e&&e.message||'error de conexión');draw();return false;}
+}
+function results(){
+ var n=(pendingCount()||[]).length;
+ if(n){quickNote=n+(n===1?' recuento sigue':' recuentos siguen')+' en este móvil sin enviar. Pulsa «Sincronizar y comprobar servidor» antes de ver el resultado.';draw();return false;}
+ visible=false;serial++;m().openResults();return true;
+}
 /* ── Pantalla 1 · pasillos ── */
 function aislesHtml(){
  var list=sortedAssignments(),groups=[],seen={};
  list.forEach(function(a){var k=aisleOf(a.location_code);if(!seen[k]){seen[k]={key:k,items:[]};groups.push(seen[k]);}seen[k].items.push(a);});
- var html=segments.map(tramoCard).join('')+searchBox();
- if(!list.length)return html.replace(searchBox(),'')+noWorkHtml();
+ var note=quickNote?'<div class="vis-card real-notice" role="status">'+esc(quickNote)+'</div>':'';
+ var result=isManager()&&activeCampaign?'<button type="button" class="vis-button-secondary" onclick="INVENTA_REAL.results()">'+icon('list-checks')+' Ver diferencias y terminar</button>':'';
+ if(!list.length)return note+(canStart()?quickHtml(true)+(activeCampaign&&activeCampaign.started?result:''):noWorkHtml());
+ var html=note+segments.map(tramoCard).join('')+result+quickHtml(false)+searchBox();
  html+='<p class="vis-help">Selecciona el pasillo que vas a contar.</p>';
  return html+groups.map(function(g){
   var done=g.items.filter(isDone).length,other=g.key==='OTROS';
@@ -221,7 +284,7 @@ function articlesHtml(){
  if(!articles||articles.loading)return '<p class="real-counts-help vis-help">Cargando artículos de '+esc(a.location_code)+'…</p>';
  var out='';
  if(articles.error)out='<p class="real-counts-help vis-help" role="alert">No se pudieron leer los artículos de '+esc(a.location_code)+': '+esc(articles.error)+'. Puedes contar otro artículo con «Otro artículo».</p>';
- else if(!articles.list.length)out=articles.source==='none'?'<p class="real-counts-help vis-help" role="alert">Aún no hay ninguna importación de BC cargada: no hay artículos que mostrar. Avisa a Administración y, mientras tanto, usa «Otro artículo».</p>':'<div class="vis-empty">BC no tiene artículos en '+esc(a.location_code)+'. Si encuentras alguno, usa «Otro artículo».</div>';
+ else if(!articles.list.length)out=articles.source==='none'?'<p class="real-counts-help vis-help" role="alert">Aún no hay ninguna importación de BC cargada: no hay artículos que mostrar. Avisa a Administración y, mientras tanto, usa «Otro artículo».</p>':'<div class="vis-empty">BC no tiene artículos en '+esc(a.location_code)+'. Si está vacía de verdad, pasa a la siguiente ubicación. Si encuentras alguno, usa «Otro artículo».</div>';
  out+=articles.list.map(function(p,i){
   var ok=articleCounted(a,p),q=ok?articleQty(a,p.product_code):null;
   return item('INVENTA_REAL.choose('+i+')',icon(ok?'circle-check':'package',24),esc(p.description||p.product_code),esc(p.product_code)+(p.unit?' · '+esc(p.unit):'')+' · <span class="real-state real-state--'+(ok?'ok':'pend')+'">'+(ok?'Contado'+(q!=null?': '+esc(fmt(Number(q)))+(p.unit?' '+esc(p.unit):''):''):'Pendiente')+'</span>',ok?'real-done':'');
@@ -234,14 +297,14 @@ function locationHtml(){
  var list=articles&&articles.list||[],done=list.filter(function(p){return articleCounted(a,p);}).length,cyc=articles&&articles.cycle;
  var next=nextLocation(a);
  var pend=pendingArticles(a);
- return (notice?'<div class="vis-card real-notice" role="status">'+icon('circle-check')+' '+esc(notice)+'</div>':'')+searchBox()+backButton('Volver a las ubicaciones')
-  +'<div class="vis-card real-location-card"><h2>'+icon('map-pin')+' '+esc(a.location_code)+'</h2><p class="vis-help">'+esc((cyc?cycleName(cyc)+' · ':'')+'Artículos con stock o posición fija asignada · sin existencias'+(articles&&articles.source==='bc_current'?' (según la última importación de BC)':''))+'</p>'
+ return (notice?'<div class="vis-card real-notice" role="status">'+icon('circle-check')+' '+esc(notice)+'</div>':'')
+  +'<div class="vis-card real-location-card"><h2>'+icon('map-pin')+' '+esc(a.location_code)+'</h2><p class="vis-help">'+esc((cyc?cycleName(cyc)+' · ':'')+'Toca un artículo para contarlo · sin existencias a la vista')+'</p>'
   +(list.length?'<span class="vis-chip">'+esc(done+' de '+list.length+' contados')+'</span>':'')+(openIncidents(a)?' <span class="vis-chip real-inc-chip">'+icon('triangle-alert',14)+' '+esc(openIncidents(a)+(openIncidents(a)===1?' aviso abierto':' avisos abiertos'))+'</span>':'')+'</div>'
-  +'<button type="button" class="vis-button-secondary real-inc-open" onclick="INVENTA_REAL.incident()">'+icon('triangle-alert')+' Avisar de una incidencia</button>'
   +'<div id="realArticles" class="real-articles vis-stack" aria-live="polite">'+articlesHtml()+'</div>'
   +(pend.length&&!(articles&&articles.loading)?'<button type="button" class="vis-button-secondary real-zero" onclick="INVENTA_REAL.zeroPending()">'+icon('x')+' '+esc('Los pendientes no están (0) · '+pend.length+(pend.length===1?' artículo':' artículos'))+'</button>':'')
   +(next?'<button type="button" class="vis-button-primary" onclick="INVENTA_REAL.location('+js(next.id)+')">'+icon('arrow-right')+' '+esc('Siguiente ubicación · '+next.location_code)+'</button>':'')
-  +myIncidentsHtml(a);
+  +'<button type="button" class="vis-button-secondary real-inc-open" onclick="INVENTA_REAL.incident()">'+icon('triangle-alert')+' Avisar de una incidencia</button>'
+  +backButton('Volver a las ubicaciones')+searchBox()+myIncidentsHtml(a);
 }
 /* «Mis avisos» de la ubicación: los enviados (servidor) y los que esperan en este móvil. */
 function myIncidentsFor(a){
@@ -361,30 +424,39 @@ function priorOwn(){
  var a=currentAssignment(),uid=m().getUserId();if(!a||!article)return null;
  return latest().find(function(c){return c.campaign_id===a.campaign_id&&c.location_code===a.location_code&&c.product_code===article.product_code&&c.actor_id===uid;})||null;
 }
-function noteLabel(n){return n.type==='pallet'?n.factors.map(fmt).join(' × '):'Unidades sueltas';}
+function noteLabel(n){return n.type==='pallet'?(wholeUnit()?n.factors.slice(0,3):n.factors).map(fmt).join(' × '):wholeUnit()||'Unidades sueltas';}
+function typedLoose(){var q=parse(loose);return Number.isFinite(q)?round3(q):null;}
+/* Palés escritos sin pulsar «Añadir»: cuentan también al guardar (tras añadir, la casilla «Palés» queda vacía). */
+function typedPallet(){if(!String(calc[0]).trim())return null;var f=calc.map(parse);return f.some(function(x){return !Number.isFinite(x)||x<=0;})?NaN:round3(f.reduce(function(a,b){return a*b;},1));}
+function liveTotal(){return round3(total()+(typedLoose()||0)+(typedPallet()||0));}
+function hasCount(){return notes.length>0||typedLoose()!==null||typedPallet()>0;}
+function clearInput(id){var el=document.getElementById(id);if(el)el.value='';}
 function countHtml(){
- var a=currentAssignment(),unit=article&&article.unit||'UD',t=total(),prev=palletPreview(),prior=priorOwn();
+ var a=currentAssignment(),unit=article&&article.unit||'UD',t=liveTotal(),prev=palletPreview(),prior=priorOwn();
  if(!a||!article)return backButton('Volver')+'<div class="vis-empty">Elige un artículo de la ubicación.</div>';
- var palletSum=notes.filter(function(n){return n.type==='pallet';}).reduce(function(s,n){return s+n.quantity;},0),looseSum=t-palletSum;
- var fields=['Palés','Cajas/base','Alturas','Uds/caja'];
- return backButton('Volver a '+a.location_code)
+ var palletSum=notes.filter(function(n){return n.type==='pallet';}).reduce(function(s,n){return s+n.quantity;},0),looseSum=round3(total()-palletSum);
+ var whole=wholeUnit(),fields=whole?['Palés',whole+'/base','Alturas']:['Palés','Cajas/base','Alturas','Uds/caja'];
+ return ''
   +'<div class="vis-list-item real-count-article"><span class="vis-list-icon">'+icon('package',24)+'</span><span class="vis-list-copy"><strong>'+esc(article.description||article.product_code)+'</strong><small>'+esc(article.product_code+' · '+unit+' · '+a.location_code)+'</small></span></div>'
-  +'<section class="real-total-card" aria-live="polite"><small>Total contado</small><p id="realTotal"><b>'+esc(fmt(t))+'</b> '+esc(unit)+'</p><small>'+(notes.length?esc(fmt(palletSum)+' en palés + '+fmt(looseSum)+' sueltas'):'Añade unidades sueltas o palés completos')+'</small></section>'
-  +'<button type="button" class="vis-button-secondary real-inc-open" onclick="INVENTA_REAL.incident()">'+icon('triangle-alert')+' Avisar de una incidencia con este artículo</button>'
   +(prior?'<div class="vis-card real-prior"><p class="vis-help">'+esc('Ya contaste '+fmt(Number(prior.quantity))+' '+unit+' el '+new Date(prior.created_at).toLocaleString('es-ES')+'. Al guardar, este recuento lo sustituye.')+'</p><div class="real-field vis-field"><label for="realReason">Motivo de la corrección (obligatorio)</label><input id="realReason" class="real-field-control vis-control" autocomplete="off"></div></div>':'')
-  +'<section class="vis-card real-notes"><h3>Apuntes</h3>'
-  +(notes.length?notes.map(function(n,i){return '<div class="real-note"><span class="vis-chip">'+(n.type==='pallet'?'PALÉS':'SUELTAS')+'</span><span class="real-note-text">'+esc(noteLabel(n))+'</span><strong>'+esc(fmt(n.quantity))+'</strong><button type="button" class="vis-icon-button vis-icon-button--outline" onclick="INVENTA_REAL.remove('+i+')" aria-label="'+esc('Quitar apunte de '+fmt(n.quantity))+'">'+icon('x',18)+'</button></div>';}).join(''):'<p class="vis-help">Sin apuntes todavía. Si no hay unidades, añade 0 sueltas.</p>')
-  +'</section>'
   /* 0.32.10 · Primero las unidades sueltas (lo habitual); los palés completos, en un desplegable opcional. */
-  +'<section class="vis-card real-calc real-loose-card"><h3>'+icon('package')+' Unidades sueltas</h3>'
-  +'<div class="real-loose"><div class="real-field vis-field"><label for="realQty">Unidades</label><input id="realQty" class="real-field-control vis-control" inputmode="decimal" type="text" autocomplete="off" value="'+esc(loose)+'" oninput="INVENTA_REAL.calc()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();INVENTA_REAL.addLoose();}"></div><button type="button" class="vis-button-secondary" onclick="INVENTA_REAL.addLoose()">+ Sueltas</button></div></section>'
-  +'<details id="realPallets" class="vis-card real-calc real-pallets vis-accordion"'+(palletOpen?' open':'')+' ontoggle="INVENTA_REAL.pallets(this.open)"><summary><span>'+icon('calculator')+' Palés completos (opcional)</span>'+icon('chevron-down')+'</summary><div class="real-calc-grid">'
+  +'<section class="vis-card real-calc real-loose-card"><h3>'+icon('package')+' '+esc(whole||'Unidades sueltas')+'</h3>'
+  +'<div class="real-loose"><div class="real-field vis-field"><label for="realQty">'+esc(whole||'Unidades')+'</label><input id="realQty" class="real-field-control vis-control" inputmode="decimal" type="text" autocomplete="off" value="'+esc(loose)+'" oninput="INVENTA_REAL.calc()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();INVENTA_REAL.save();}"></div><button type="button" class="vis-button-secondary" onclick="INVENTA_REAL.addLoose()">+ Sumar</button></div></section>'
+  +(notes.length?'<section class="vis-card real-notes"><h3>Apuntes</h3>'
+  +(notes.length?notes.map(function(n,i){return '<div class="real-note"><span class="vis-chip">'+(n.type==='pallet'?'PALÉS':'SUELTAS')+'</span><span class="real-note-text">'+esc(noteLabel(n))+'</span><strong>'+esc(fmt(n.quantity))+'</strong><button type="button" class="vis-icon-button vis-icon-button--outline" onclick="INVENTA_REAL.remove('+i+')" aria-label="'+esc('Quitar apunte de '+fmt(n.quantity))+'">'+icon('x',18)+'</button></div>';}).join(''):'<p class="vis-help">Si no hay nada, escribe 0. Usa «+ Sumar» solo si lo cuentas en varias partes.</p>')
+  +'</section>':'')
+  +'<section class="real-total-card" aria-live="polite"><small>Total contado</small><p id="realTotal"><b>'+esc(fmt(t))+'</b> '+esc(unit)+'</p><small>'+(notes.length?esc(fmt(palletSum)+' en palés + '+fmt(looseSum)+' sueltas'):(wholeUnit()==='Cajas'?'Escribe cuántas cajas hay (cajas, no botellas) y pulsa Guardar. Si no hay, escribe 0.':'Escribe la cantidad y pulsa Guardar. Si no hay, escribe 0.'))+'</small></section>'
+  +'<details id="realPallets" class="vis-card real-calc real-pallets vis-accordion"'+(palletOpen?' open':'')+' ontoggle="INVENTA_REAL.pallets(this.open)"><summary><span>'+icon('calculator')+' Palés completos (opcional)</span>'+icon('chevron-down')+'</summary><div class="real-calc-grid'+(whole?' real-calc-grid--3':'')+'">'
   +fields.map(function(l,i){return '<div class="real-field vis-field"><label for="realFactor'+i+'">'+l+'</label><input id="realFactor'+i+'" class="real-field-control vis-control" inputmode="decimal" type="text" autocomplete="off" value="'+esc(calc[i])+'" oninput="INVENTA_REAL.calc()"></div>';}).join('')
-  +'</div><button type="button" id="realAddPallet" class="vis-button-secondary" onclick="INVENTA_REAL.addPallet()">'+esc(prev===null?'+ Añadir palés (rellena los 4 datos)':'+ Añadir '+fmt(prev)+' (palés)')+'</button></details>';
+  +'</div><button type="button" id="realAddPallet" class="vis-button-secondary" onclick="INVENTA_REAL.addPallet()">'+esc(prev===null?'+ Añadir palés (rellena los '+(wholeUnit()?3:4)+' datos)':'+ Añadir '+fmt(prev)+' (palés)')+'</button></details>'
+  +'<button type="button" class="vis-button-secondary real-inc-open" onclick="INVENTA_REAL.incident()">'+icon('triangle-alert')+' Avisar de una incidencia con este artículo</button>'
+  +backButton('Volver a '+a.location_code);
 }
-function readCalc(){[0,1,2,3].forEach(function(i){var el=document.getElementById('realFactor'+i);if(el)calc[i]=String(el.value==null?'':el.value);});var q=document.getElementById('realQty');if(q)loose=String(q.value==null?'':q.value);}
-function drawCalc(){readCalc();var b=document.getElementById('realAddPallet'),p=palletPreview();if(b)b.textContent=p===null?'+ Añadir palés (rellena los 4 datos)':'+ Añadir '+fmt(p)+' (palés)';}
-function saveLabel(){var unit=article&&article.unit||'UD';return notes.length?'Guardar '+fmt(total())+' '+unit:'Añade un apunte para guardar';}
+function readCalc(){[0,1,2,3].forEach(function(i){var el=document.getElementById('realFactor'+i);if(el)calc[i]=String(el.value==null?'':el.value);});if(wholeUnit())calc[3]='1';var q=document.getElementById('realQty');if(q)loose=String(q.value==null?'':q.value);}
+function drawCalc(){readCalc();var b=document.getElementById('realAddPallet'),p=palletPreview();if(b)b.textContent=p===null?'+ Añadir palés (rellena los '+(wholeUnit()?3:4)+' datos)':'+ Añadir '+fmt(p)+' (palés)';
+ var t=document.getElementById('realTotal');if(t)t.innerHTML='<b>'+esc(fmt(liveTotal()))+'</b> '+esc(article&&article.unit||'UD');
+ var sv=document.getElementById('realSave');if(sv){sv.innerHTML=icon('check')+' '+esc(saveLabel());if(hasCount())sv.removeAttribute('aria-disabled');else sv.setAttribute('aria-disabled','true');}}
+function saveLabel(){var unit=article&&article.unit||'UD';return hasCount()?'Guardar '+fmt(liveTotal())+' '+unit:'Escribe la cantidad para guardar';}
 /* ── Dibujo ── */
 function draw(){
  if(!visible)return;
@@ -392,7 +464,7 @@ function draw(){
  var html='<div class="real-counts-view vis-stack"><div class="real-counts-intro vis-title"><h1>Mis recuentos</h1><p>'+esc(m().profile.display_name)+' · Stock teórico oculto</p><span class="real-counts-chip vis-chip">'+(isPair()?'CUENTA REAL · RECUENTO EN PAREJA':'CUENTA REAL · RECUENTO INDIVIDUAL')+'</span></div>'
   +(view==='aisles'?'':'<p id="realSyncStatus" class="real-sync-mini vis-help" role="status" aria-live="polite"></p>')+(view==='aisles'?rejectedCard():'')+body+(view==='aisles'?syncCard():'')+'</div>'+((view==='location'||view==='count')?sheetHtml():'');
  var foot=view==='count'
-  ?'<button type="button" class="real-counts-save real-counts-primary vis-button-primary" onclick="INVENTA_REAL.save()"'+(notes.length?'':' aria-disabled="true"')+'>'+icon('check')+' '+esc(saveLabel())+'</button>'
+  ?'<button type="button" id="realSave" class="real-counts-save real-counts-primary vis-button-primary" onclick="INVENTA_REAL.save()"'+(hasCount()?'':' aria-disabled="true"')+'>'+icon('check')+' '+esc(saveLabel())+'</button>'
   :'<button class="back" onclick="INVENTA_REAL.close()">'+icon('arrow-left')+' Menú principal</button>';
  place(html,foot,'Mis recuentos');status();
 }
@@ -425,16 +497,29 @@ async function reload(){
   if(!m().isAuthenticated())throw Error('Cuenta pendiente o deshabilitada.');
   var data=await Promise.all([
    m().realApi('assignments','select=*,campaigns!inner(name,status)&campaigns.status=eq.active&active=eq.true&operator_id=eq.'+encodeURIComponent(uid)+'&order=created_at.desc&limit=500'),
-   m().realApi('counts','select=*&order=created_at.desc,id.desc&limit=100'),
+   readCounts(),
    m().realApi('rpc/my_segments','','GET').catch(function(){return [];}),
    m().realApi('campaigns','select=id,name&status=eq.active&limit=1').catch(function(){return null;})
   ]);
   if(ticket!==serial||uid!==m().getUserId())return;
   assignments=data[0];counts=data[1];segments=Array.isArray(data[2])?data[2]:[];activeCampaign=Array.isArray(data[3])?(data[3][0]||null):undefined;lastRead=new Date().toLocaleString('es-ES');message='Lectura actualizada.';
   if(current&&!byId(current)){current='';article=null;notes=[];view='aisles';}
+  if(activeCampaign&&isManager()){var any=await m().realApi('segments','select=id&campaign_id=eq.'+encodeURIComponent(activeCampaign.id)+'&limit=1').catch(function(){return [];});if(ticket!==serial||uid!==m().getUserId())return;activeCampaign.started=Array.isArray(any)&&any.length>0;}
   if(view==='count')readCalc();
-  draw();
+  draw();loadQuick();
  }catch(e){message=e.message;status();if(!lastRead)draw();}
+}
+/* 0.40.0 · El servidor devuelve una línea por lote; INVENTA no gestiona lotes: un artículo, una línea. */
+function mergeLots(rows){
+ var by={},out=[];
+ (Array.isArray(rows)?rows:[]).forEach(function(x){var o=by[x.product_code];if(o){o.counted=o.counted||x.counted;return;}o=by[x.product_code]=Object.assign({},x);out.push(o);});
+ return out;
+}
+/* Todos los recuentos visibles, por páginas: con más de una página, los primeros ya no vuelven a salir pendientes. */
+async function readCounts(){
+ var all=[];
+ for(var o=0;o<20000;o+=1000){var r=await m().realApi('counts','select=*&order=created_at.desc,id.desc&limit=1000'+(o?'&offset='+o:''));if(!Array.isArray(r))break;all=all.concat(r);if(r.length<1000)break;}
+ return all;
 }
 async function loadArticles(){
  var ticket=++articleSerial,a=currentAssignment();
@@ -444,7 +529,7 @@ async function loadArticles(){
   var r=await m().realApi('rpc/location_articles','p_campaign='+encodeURIComponent(a.campaign_id)+'&p_location='+encodeURIComponent(a.location_code),'GET');
   if(Array.isArray(r))r=r[0];
   if(ticket!==articleSerial)return null;
-  articles={location:a.location_code,campaign:a.campaign_id,cycle:(r&&r.cycle)||1,source:(r&&r.source)||'',list:Array.isArray(r&&r.articles)?r.articles.map(function(x){return Object.assign({},x);}):[]};known[a.id]=articles.list;
+  articles={location:a.location_code,campaign:a.campaign_id,cycle:(r&&r.cycle)||1,source:(r&&r.source)||'',list:mergeLots(r&&r.articles)};known[a.id]=articles.list;
  }catch(e){if(ticket!==articleSerial)return null;articles={location:a.location_code,campaign:a.campaign_id,error:e.message,list:[]};}
  if(view==='location')draw();else drawArticles();
  return articles;
@@ -459,8 +544,8 @@ function openLocation(id){
 }
 function startCount(p){
  article={product_code:p.product_code,description:p.description||'',unit:p.unit||''};notes=[];loose='';
- var mem=palletMemory()[p.product_code];calc=Array.isArray(mem)&&mem.length===3?[''].concat(mem.map(String)):['','','',''];palletOpen=Array.isArray(mem);
- message='Cuenta '+p.product_code+' y añade los apuntes.'+(Array.isArray(mem)?' Datos del palé recordados de la última vez.':'');go2('count');return true;
+ var mem=palletMemory()[p.product_code];calc=Array.isArray(mem)&&mem.length===3?[''].concat(mem.map(String)):['','','',''];palletOpen=Array.isArray(mem);if(wholeUnit())calc[3]='1';
+ message='Cuenta '+p.product_code+' y pulsa Guardar.'+(Array.isArray(mem)?' Datos del palé recordados de la última vez.':'');go2('count');return true;
 }
 function choose(i){var p=articles&&articles.list[i];if(!p)return false;return startCount(p);}
 function other(){if(!currentAssignment())return false;search={q:'',loading:false,error:'',list:[]};go2('other');return true;}
@@ -489,15 +574,15 @@ function scanned(raw){return findLocation(true,raw);}
 /* ── Apuntes ── */
 function addPallet(){
  readCalc();var f=calc.map(parse);
- if(f.some(function(x){return !Number.isFinite(x);})){message='Rellena los 4 datos del palé con números (coma o punto para decimales).';status();return false;}
+ if(f.some(function(x){return !Number.isFinite(x);})){message='Rellena los '+(wholeUnit()?3:4)+' datos del palé con números (coma o punto para decimales).';status();return false;}
  if(f.some(function(x){return x<=0;})){message='Los datos del palé deben ser mayores que cero.';status();return false;}
  var q=round3(f.reduce(function(a,b){return a*b;},1));
- palletOpen=true;notes.push({type:'pallet',factors:f,quantity:q});rememberPallet(article&&article.product_code,f);calc[0]='';message='Añadidos '+fmt(q)+' en palés.';draw();return true;
+ palletOpen=true;notes.push({type:'pallet',factors:f,quantity:q});rememberPallet(article&&article.product_code,f);calc[0]='';clearInput('realFactor0');message='Añadidos '+fmt(q)+' en palés.';draw();return true;
 }
 function addLoose(){
  readCalc();var q=parse(loose);
  if(!Number.isFinite(q)){message='Escribe las unidades sueltas (0 si no hay ninguna).';status();return false;}
- notes.push({type:'units',quantity:round3(q)});loose='';message='Añadidas '+fmt(q)+' sueltas.';draw();return true;
+ notes.push({type:'units',quantity:round3(q)});loose='';clearInput('realQty');message='Sumadas '+fmt(q)+'.';draw();return true;
 }
 function removeNote(i){if(!notes[i])return false;readCalc();notes.splice(i,1);message='Apunte quitado.';draw();return true;}
 /* 0.32.9 · «Los pendientes no están (0)»: un recuento 0 por cada artículo de la lista sin contar,
@@ -548,11 +633,17 @@ async function save(){
   var assignment=currentAssignment();
   if(!assignment)throw Error('Selecciona una ubicación asignada.');
   if(!article||!article.product_code)throw Error('Elige el artículo que vas a contar.');
-  if(!notes.length)throw Error('Añade al menos un apunte; si no hay unidades, añade 0 sueltas.');
-  var quantity=total();
+  readCalc();
+  if(String(loose).trim()&&typedLoose()===null)throw Error('La cantidad escrita no es un número válido.');
+  if(Number.isNaN(typedPallet()))throw Error('Faltan datos del palé: complétalos o borra la casilla «Palés».');
+  if(!hasCount())throw Error('Escribe la cantidad; si no hay nada, escribe 0.');
+  var quantity=liveTotal();
   if(!Number.isFinite(quantity)||quantity>1000000000)throw Error('Cantidad fuera de rango.');
   var prior=priorOwn(),reason=value('realReason');
   if(prior&&reason.length<5)throw Error('Explica el motivo de la corrección (mínimo 5 caracteres).');
+  /* 0.40.0 · Lo escrito y no sumado entra también: basta con escribir la cantidad y guardar. */
+  if(typedPallet()>0){var pf=calc.map(parse);notes.push({type:'pallet',factors:pf,quantity:typedPallet()});rememberPallet(article.product_code,pf);calc[0]='';clearInput('realFactor0');}
+  if(typedLoose()!==null){notes.push({type:'units',quantity:typedLoose()});loose='';clearInput('realQty');}
   var entries=notes.map(function(n){return n.type==='pallet'?{type:'pallet',factors:n.factors.slice(),quantity:n.quantity}:{type:'units',quantity:n.quantity};});
   var body={campaign_id:assignment.campaign_id,location_code:assignment.location_code,product_code:article.product_code,lot:prior?prior.lot:'',quantity:quantity,actor_id:uid,entries:entries,client_mutation_id:crypto.randomUUID(),previous_id:prior?prior.id:null,correction_reason:prior?reason:null};
   var queue=read(uid);queue.push({body:body,queued_at:new Date().toISOString()});write(uid,queue);
@@ -568,7 +659,8 @@ root.INVENTA_REAL={
  articles:loadArticles,choose:choose,other:other,pallets:function(open){palletOpen=!!open;return palletOpen;},palletsOpen:function(){return palletOpen;},zeroPending:zeroPending,state:function(id){var a=byId(id);return a?locationState(a):null;},searchProducts:searchProducts,pickProduct:pickProduct,scanArticle:scanArticle,scannedArticle:scannedArticle,discard:discard,rejected:function(){var u=m().getUserId();return u?readRejected(u):[];},back:back,aisle:openAisle,location:openLocation,findLocation:findLocation,pick:pick,scan:scan,scanned:scanned,
  addPallet:addPallet,addLoose:addLoose,remove:removeNote,handover:handover,isBusy:function(){return busy;},
  leave:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';},
- open:function(){visible=true;assignments=[];counts=[];segments=[];articles=null;known={};notice='';activeCampaign=undefined;sheet=null;myIncidents=null;lastRead='';diagnostic='';view='aisles';search={q:'',loading:false,error:'',list:[]};aisleSel='';current='';article=null;notes=[];draw();return reload();},
+ start:start,quickWho:function(v){quickWho=String(v||'');},results:results,pending:function(){return (pendingCount()||[]).length;},
+ open:function(){visible=true;quick=null;quickWho='';quickBusy=false;quickNote='';assignments=[];counts=[];segments=[];articles=null;known={};notice='';activeCampaign=undefined;sheet=null;myIncidents=null;lastRead='';diagnostic='';view='aisles';search={q:'',loading:false,error:'',list:[]};aisleSel='';current='';article=null;notes=[];draw();return reload();},
  close:function(){visible=false;serial++;diagnosticSerial++;diagnostic='';go('home');},
  reload:reload,sync:sync,diagnose:diagnose,save:save,flush:flush,payloadEqual:payloadEqual,aisleOf:aisleOf,parse:parse};
 root.addEventListener('online',function(){if(m().isAuthenticated())sync();});
