@@ -8,14 +8,14 @@ const LOCS=['B01-P01','C01-P01','C01-P02','C02-P01','CADCAP'].map(code=>({code,e
 const PEOPLE=[{user_id:'me',display_name:'Admin ficticio',role:'admin',enabled:true},{user_id:'u2',display_name:'Operaria Dos',role:'operator',enabled:true}];
 
 function app(opts={}){
- const role=opts.role||'admin',db={campaigns:opts.campaigns||[],segments:[],assignments:[],counts:[]},writes=[],html=[],foot=[],went=[],confirms=[];
+ const role=opts.role||'admin',db={campaigns:opts.campaigns||[],segments:[],assignments:[],counts:[]},writes=[],reads=[],html=[],foot=[],went=[],confirms=[];
  const store=new Map([['visura-inventa-auth-v2',JSON.stringify({access_token:'t',refresh_token:'r',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'me'}})]]);
  let n=0,answer=true;
  const active=()=>db.campaigns.find(c=>c.status==='active');
  const fetch=async(url,o={})=>{
   const p=decodeURIComponent(url.replace(/^https:\/\/[^/]+/,'')),method=o.method||'GET',b=o.body?JSON.parse(o.body):null;
   const ok=d=>({ok:true,status:200,text:async()=>JSON.stringify(d)}),bad=(s,d)=>({ok:false,status:s,text:async()=>JSON.stringify(d)});
-  if(method!=='GET')writes.push({p,method,b});
+  if(method!=='GET')writes.push({p,method,b});else reads.push(p);
   const t=/^\/rest\/v1\/([^?]*)/.exec(p);const table=t&&t[1];
   if(table==='profiles')return ok(/user_id=eq\./.test(p)?[{...PEOPLE[0],role}]:PEOPLE);
   if(table==='locations')return ok(/offset=0/.test(p)?LOCS:[]);
@@ -41,7 +41,7 @@ function app(opts={}){
  const ctx=vm.createContext({window:w,document:{getElementById:el,addEventListener(){}},localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
   crypto:{randomUUID:()=>'m'+(++n)},fetch,confirm:w.confirm,prompt:()=>null,place:(h,f)=>{html.push(h);foot.push(f||'');},go:s=>{went.push(s);if(s==='management')w.INVENTA_MGMT.render();},homeIcon:()=>'<svg></svg>',managerUser:'',consultUser:'',screen:'',setTimeout,clearTimeout,URL,URLSearchParams,Blob});
  vm.runInContext(wm,ctx);vm.runInContext(rc,ctx);
- return {w,db,writes,confirms,went,set:(id,v)=>{el(id).value=v;},last:()=>html.at(-1),foot:()=>foot.at(-1),answer:v=>answer=v,
+ return {w,db,writes,reads,confirms,went,set:(id,v)=>{el(id).value=v;},last:()=>html.at(-1),foot:()=>foot.at(-1),answer:v=>answer=v,
   boot:async()=>{listeners.DOMContentLoaded();await tick();await w.INVENTA_REAL.open();await tick();}};
 }
 
@@ -96,4 +96,13 @@ test('6 · stock viejo o ausente se avisa; Supervisión sin recuento abierto no 
  a=app({noStock:true});await a.boot();assert.match(a.last(),/No hay stock de BC cargado/);
  a=app({role:'supervisor'});await a.boot();assert.doesNotMatch(a.last(),/¿Qué pasillo vas a contar/);assert.match(a.last(),/No hay ningún inventario abierto/);
  await assert.rejects(a.w.INVENTA_MGMT.quickStart('C'),/Solo Administración/);
+});
+
+test('7 · teórico: Administración lo ve con los lotes sumados y la fecha; Supervisión ni lo ve ni lo pide',async()=>{
+ const asked=a=>a.reads.filter(p=>/bc_import_lines|stock_snapshot/.test(p)).length;
+ let a=app();await a.boot();await a.w.INVENTA_REAL.start('C');await tick();
+ assert.match(a.last(),/Teórico: 10 CAJA/);assert.match(a.last(),/Stock teórico del Excel cargado el/);assert.ok(asked(a)>0);
+ a.w.INVENTA_REAL.choose(0);assert.match(a.last(),/Teórico: 10 CAJA/);
+ a=app({role:'supervisor',campaigns:[{id:'c0',name:'R',status:'active'}]});await a.boot();await a.w.INVENTA_REAL.start('C');await tick();
+ assert.equal(a.w.INVENTA_REAL.view(),'location');assert.match(a.last(),/ART-1/);assert.doesNotMatch(a.last(),/Teórico: /);assert.match(a.last(),/Stock teórico oculto/);assert.equal(asked(a),0);
 });

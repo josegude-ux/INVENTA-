@@ -287,7 +287,7 @@ function articlesHtml(){
  else if(!articles.list.length)out=articles.source==='none'?'<p class="real-counts-help vis-help" role="alert">Aún no hay ninguna importación de BC cargada: no hay artículos que mostrar. Avisa a Administración y, mientras tanto, usa «Otro artículo».</p>':'<div class="vis-empty">BC no tiene artículos en '+esc(a.location_code)+'. Si está vacía de verdad, pasa a la siguiente ubicación. Si encuentras alguno, usa «Otro artículo».</div>';
  out+=articles.list.map(function(p,i){
   var ok=articleCounted(a,p),q=ok?articleQty(a,p.product_code):null;
-  return item('INVENTA_REAL.choose('+i+')',icon(ok?'circle-check':'package',24),esc(p.description||p.product_code),esc(p.product_code)+(p.unit?' · '+esc(p.unit):'')+' · <span class="real-state real-state--'+(ok?'ok':'pend')+'">'+(ok?'Contado'+(q!=null?': '+esc(fmt(Number(q)))+(p.unit?' '+esc(p.unit):''):''):'Pendiente')+'</span>',ok?'real-done':'');
+  return item('INVENTA_REAL.choose('+i+')',icon(ok?'circle-check':'package',24),esc(p.description||p.product_code),esc(p.product_code)+(p.unit?' · '+esc(p.unit):'')+' · <span class="real-state real-state--'+(ok?'ok':'pend')+'">'+(ok?'Contado'+(q!=null?': '+esc(fmt(Number(q)))+(p.unit?' '+esc(p.unit):''):''):'Pendiente')+'</span>'+(theoryOf(p.product_code)===null?'':'<span class="real-theory">Teórico: '+esc(fmt(theoryOf(p.product_code))+(p.unit?' '+p.unit:''))+'</span>'),ok?'real-done':'');
  }).join('');
  return out+item('INVENTA_REAL.other()',icon('plus',24),'Otro artículo','Busca o escanea en el catálogo uno que no aparece aquí','real-other');
 }
@@ -298,7 +298,7 @@ function locationHtml(){
  var next=nextLocation(a);
  var pend=pendingArticles(a);
  return (notice?'<div class="vis-card real-notice" role="status">'+icon('circle-check')+' '+esc(notice)+'</div>':'')
-  +'<div class="vis-card real-location-card"><h2>'+icon('map-pin')+' '+esc(a.location_code)+'</h2><p class="vis-help">'+esc((cyc?cycleName(cyc)+' · ':'')+'Toca un artículo para contarlo · sin existencias a la vista')+'</p>'
+  +'<div class="vis-card real-location-card"><h2>'+icon('map-pin')+' '+esc(a.location_code)+'</h2><p class="vis-help">'+esc((cyc?cycleName(cyc)+' · ':'')+'Toca un artículo para contarlo'+(isAdmin()?'':' · sin existencias a la vista'))+'</p>'+theoryNote()
   +(list.length?'<span class="vis-chip">'+esc(done+' de '+list.length+' contados')+'</span>':'')+(openIncidents(a)?' <span class="vis-chip real-inc-chip">'+icon('triangle-alert',14)+' '+esc(openIncidents(a)+(openIncidents(a)===1?' aviso abierto':' avisos abiertos'))+'</span>':'')+'</div>'
   +'<div id="realArticles" class="real-articles vis-stack" aria-live="polite">'+articlesHtml()+'</div>'
   +(pend.length&&!(articles&&articles.loading)?'<button type="button" class="vis-button-secondary real-zero" onclick="INVENTA_REAL.zeroPending()">'+icon('x')+' '+esc('Los pendientes no están (0) · '+pend.length+(pend.length===1?' artículo':' artículos'))+'</button>':'')
@@ -437,7 +437,7 @@ function countHtml(){
  var palletSum=notes.filter(function(n){return n.type==='pallet';}).reduce(function(s,n){return s+n.quantity;},0),looseSum=round3(total()-palletSum);
  var whole=wholeUnit(),fields=whole?['Palés',whole+'/base','Alturas']:['Palés','Cajas/base','Alturas','Uds/caja'];
  return ''
-  +'<div class="vis-list-item real-count-article"><span class="vis-list-icon">'+icon('package',24)+'</span><span class="vis-list-copy"><strong>'+esc(article.description||article.product_code)+'</strong><small>'+esc(article.product_code+' · '+unit+' · '+a.location_code)+'</small></span></div>'
+  +'<div class="vis-list-item real-count-article"><span class="vis-list-icon">'+icon('package',24)+'</span><span class="vis-list-copy"><strong>'+esc(article.description||article.product_code)+'</strong><small>'+esc(article.product_code+' · '+unit+' · '+a.location_code)+(theoryOf(article.product_code)===null?'':'<span class="real-theory">Teórico: '+esc(fmt(theoryOf(article.product_code))+' '+unit)+'</span>')+'</small></span></div>'
   +(prior?'<div class="vis-card real-prior"><p class="vis-help">'+esc('Ya contaste '+fmt(Number(prior.quantity))+' '+unit+' el '+new Date(prior.created_at).toLocaleString('es-ES')+'. Al guardar, este recuento lo sustituye.')+'</p><div class="real-field vis-field"><label for="realReason">Motivo de la corrección (obligatorio)</label><input id="realReason" class="real-field-control vis-control" autocomplete="off"></div></div>':'')
   /* 0.32.10 · Primero las unidades sueltas (lo habitual); los palés completos, en un desplegable opcional. */
   +'<section class="vis-card real-calc real-loose-card"><h3>'+icon('package')+' '+esc(whole||'Unidades sueltas')+'</h3>'
@@ -461,7 +461,7 @@ function saveLabel(){var unit=article&&article.unit||'UD';return hasCount()?'Gua
 function draw(){
  if(!visible)return;
  var body=view==='other'?otherHtml():view==='count'?countHtml():view==='location'?locationHtml():view==='locations'?locationsHtml():aislesHtml();
- var html='<div class="real-counts-view vis-stack"><div class="real-counts-intro vis-title"><h1>Mis recuentos</h1><p>'+esc(m().profile.display_name)+' · Stock teórico oculto</p><span class="real-counts-chip vis-chip">'+(isPair()?'CUENTA REAL · RECUENTO EN PAREJA':'CUENTA REAL · RECUENTO INDIVIDUAL')+'</span></div>'
+ var html='<div class="real-counts-view vis-stack"><div class="real-counts-intro vis-title"><h1>Mis recuentos</h1><p>'+esc(m().profile.display_name)+(isAdmin()?' · Administrador: ves el stock teórico':' · Stock teórico oculto')+'</p><span class="real-counts-chip vis-chip">'+(isPair()?'CUENTA REAL · RECUENTO EN PAREJA':'CUENTA REAL · RECUENTO INDIVIDUAL')+'</span></div>'
   +(view==='aisles'?'':'<p id="realSyncStatus" class="real-sync-mini vis-help" role="status" aria-live="polite"></p>')+(view==='aisles'?rejectedCard():'')+body+(view==='aisles'?syncCard():'')+'</div>'+((view==='location'||view==='count')?sheetHtml():'');
  var foot=view==='count'
   ?'<button type="button" id="realSave" class="real-counts-save real-counts-primary vis-button-primary" onclick="INVENTA_REAL.save()"'+(hasCount()?'':' aria-disabled="true"')+'>'+icon('check')+' '+esc(saveLabel())+'</button>'
@@ -521,6 +521,16 @@ async function readCounts(){
  for(var o=0;o<20000;o+=1000){var r=await m().realApi('counts','select=*&order=created_at.desc,id.desc&limit=1000'+(o?'&offset='+o:''));if(!Array.isArray(r))break;all=all.concat(r);if(r.length<1000)break;}
  return all;
 }
+/* 0.41.0 · Stock teórico, solo Administración. El servidor (RLS) no deja leer estas tablas a los operarios;
+   Supervisión sigue contando a ciegas en esta pantalla. Suma los lotes. */
+function isAdmin(){return !!(m().isAdmin&&m().isAdmin());}
+function theoryOf(code){var t=articles&&articles.theory;return isAdmin()&&t&&t.by?(t.by[code]||0):null;}
+function theoryNote(){
+ if(!isAdmin()||!articles||articles.loading)return '';
+ var t=articles.theory;
+ if(t&&t.by)return '<p class="vis-help real-theory-note">'+esc('Stock teórico'+(t.at?' del Excel cargado el '+new Date(t.at).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'')+'. Solo lo ven los administradores.')+'</p>';
+ return articles.theoryError?'<p class="vis-help" role="alert">No se pudo leer el stock teórico. Pulsa «Volver a las ubicaciones» y entra otra vez.</p>':'';
+}
 async function loadArticles(){
  var ticket=++articleSerial,a=currentAssignment();
  if(!a){articles=null;drawArticles();return null;}
@@ -530,6 +540,7 @@ async function loadArticles(){
   if(Array.isArray(r))r=r[0];
   if(ticket!==articleSerial)return null;
   articles={location:a.location_code,campaign:a.campaign_id,cycle:(r&&r.cycle)||1,source:(r&&r.source)||'',list:mergeLots(r&&r.articles)};known[a.id]=articles.list;
+  if(isAdmin()){var th=null,bad=false;try{th=await m().readTheory(a.campaign_id,a.location_code,articles.source);}catch(e){bad=true;}if(ticket!==articleSerial)return null;articles.theory=th;articles.theoryError=bad;}
  }catch(e){if(ticket!==articleSerial)return null;articles={location:a.location_code,campaign:a.campaign_id,error:e.message,list:[]};}
  if(view==='location')draw();else drawArticles();
  return articles;
